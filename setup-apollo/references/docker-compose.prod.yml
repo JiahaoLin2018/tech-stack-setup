@@ -40,7 +40,8 @@ services:
   # ================================================================
   # PROD 环境 — Config Service + Admin Service（Apollo 内置环境名 PRO）
   # DB: ApolloConfigDB_prod | 宿主机端口: Config:8605 / Admin:8615
-  # 访问域名: apollo-config-prod.renew.com（infra-nginx 代理）
+  # 访问域名: apollo-config-prod.renew.com:8605（阿里云 PrivateZone / WireGuard 直连，无生产 infra-nginx）
+  # 注意: 必须通过 eureka.instance.* 注入宿主机 VPC IP 和映射端口，防止内置 Eureka 返回 Docker 172.x 内网 IP
   # ================================================================
   apollo-config-prod:
     image: apolloconfig/apollo-configservice:2.5.0
@@ -53,7 +54,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:mysql://apollo-db:3306/ApolloConfigDB_prod?characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true
       SPRING_DATASOURCE_USERNAME: root
       SPRING_DATASOURCE_PASSWORD: ${APOLLO_DB_ROOT_PASSWORD}
-      JAVA_OPTS: "-server -Xms256m -Xmx768m -XX:+UseG1GC"
+      JAVA_OPTS: "-server -Xms256m -Xmx768m -XX:+UseG1GC -Deureka.instance.prefer-ip-address=true -Deureka.instance.ip-address=${APOLLO_HOST_IP} -Deureka.instance.non-secure-port=${APOLLO_CONFIG_PORT_PROD:-8605} -Deureka.instance.homePageUrl=http://${APOLLO_HOST_IP}:${APOLLO_CONFIG_PORT_PROD:-8605}/"
       TZ: Asia/Shanghai
     ports:
       - "${APOLLO_CONFIG_PORT_PROD:-8605}:8080"
@@ -86,7 +87,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:mysql://apollo-db:3306/ApolloConfigDB_prod?characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true
       SPRING_DATASOURCE_USERNAME: root
       SPRING_DATASOURCE_PASSWORD: ${APOLLO_DB_ROOT_PASSWORD}
-      JAVA_OPTS: "-server -Xms256m -Xmx384m -XX:+UseG1GC -Deureka.service.url=http://apollo-config-prod:8080/eureka/"
+      JAVA_OPTS: "-server -Xms256m -Xmx384m -XX:+UseG1GC -Deureka.service.url=http://apollo-config-prod:8080/eureka/ -Deureka.instance.prefer-ip-address=true -Deureka.instance.ip-address=${APOLLO_HOST_IP} -Deureka.instance.non-secure-port=${APOLLO_ADMIN_PORT_PROD:-8615} -Deureka.instance.homePageUrl=http://${APOLLO_HOST_IP}:${APOLLO_ADMIN_PORT_PROD:-8615}/"
       TZ: Asia/Shanghai
     ports:
       - "${APOLLO_ADMIN_PORT_PROD:-8615}:8090"

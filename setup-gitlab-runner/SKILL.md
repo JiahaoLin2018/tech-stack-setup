@@ -154,7 +154,7 @@ ssh root@<RUNNER_HOST> "vi /opt/tech-stack/gitlab-runner/.env"
 
 | 组件 | 路径 | 用途 |
 |------|------|------|
-| `app.sh` | `/opt/tech-stack/cicd/app.sh` | CI Job 部署脚本，自动生成所有 K8s YAML。详见 [app.sh 部署规范](references/app-sh-spec.md) |
+| `app.sh` | `/opt/tech-stack/cicd/app.sh` | CI Job 部署脚本（同机房 Harbor 用 `references/app.sh`；阿里云生产 ACR 用 `references/app-aliyun-prod.sh`），详见 [app.sh 部署规范](references/app-sh-spec.md) |
 | `kubeconfig` | `/opt/tech-stack/cicd/kubeconfig` | K3s 访问凭证（app.sh 通过 KUBECONFIG 变量读取） |
 | `kubectl-bin` | `/opt/tech-stack/cicd/kubectl-bin` | 静态 kubectl 二进制（v1.32.0），挂载为容器内 `/usr/local/bin/kubectl` |
 | `jq-static` | `/opt/tech-stack/cicd/jq-static` | 静态 jq 二进制（1.7.1），挂载为容器内 `/usr/local/bin/jq` |

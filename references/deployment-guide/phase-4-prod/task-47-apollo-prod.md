@@ -7,8 +7,8 @@
 | 条件 | 说明 |
 |------|------|
 | 前置 task | task-06（非生产 Apollo Portal 已就绪，用于跨网段挂载） |
-| 环境要求 | 生产网段独立服务器；本机内存预留 ≥ 6 GB |
-| 反代规则 | infra-nginx 已预配置 `apollo-config-prod.renew.com` 跨网段反代 |
+| 环境要求 | 生产 VPC 独立服务器；本机内存预留 ≥ 6 GB |
+| 域名解析 | 生产 PrivateZone 与机房 `hosts.lan` 均登记 `apollo-config-prod.renew.com` → 生产 Apollo VPC 内网 IP（不走 `infra-nginx`） |
 
 ## 架构约束
 
@@ -47,13 +47,13 @@
 /setup-apollo verify --host <APOLLO_PROD_IP> --env prod --user <USER> --password <PASS>
 ```
 
-## 跨网段挂载（部署完成后）
+## 跨生产 WireGuard 挂载（部署完成后）
 
-在非生产 Portal 中配置 `PRO` 环境 Meta Server 路由（确保 task-02 infra-nginx `21-apollo-config.conf` 中 `APOLLO_PROD_HOST` 已填正确）：
+在全局 Apollo Portal 宿主机启用生产 WireGuard 客户端（固定 IP `10.31.0.6`，生产侧仅放行 `:8605` 与 `:8615`），并在 Portal 中配置 `PRO` 环境 Meta Server 路由直连 `:8605`：
 
 ```json
 {
-  "PRO": "http://apollo-config-prod.renew.com"
+  "PRO": "http://apollo-config-prod.renew.com:8605"
 }
 ```
 
@@ -62,8 +62,8 @@
 ## 验证标准
 
 - [ ] 3 个容器全部 Running
-- [ ] `curl http://apollo-config-prod.renew.com/health` 返回 UP（infra-nginx 跨网段反代）
-- [ ] 在 nonprod Portal 中 PRO 环境状态变为 **可用**
+- [ ] 生产 VPC 内及 Portal 宿主机执行 `curl http://apollo-config-prod.renew.com:8605/health` 均返回 UP
+- [ ] 在全局 Portal 中 PRO 环境状态变为 **可用**
 - [ ] PRO 环境可读写配置，与 nonprod 数据完全隔离
 
 ## 资源建议
@@ -86,5 +86,5 @@
 
 ## 后续步骤
 
-- 生产 Spring Boot 微服务的 `apollo.meta=http://apollo-config-prod.renew.com`（task-48 app.sh 自动注入）
+- 生产 Spring Boot 微服务的 `apollo.meta=http://apollo-config-prod.renew.com:8605`（task-48 的 `app-aliyun-prod.sh` / `app.sh` 自动注入）
 - 生产 Portal 访问认证（强烈建议开启）

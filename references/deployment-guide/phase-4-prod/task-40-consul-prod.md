@@ -6,9 +6,9 @@
 
 | 条件 | 说明 |
 |------|------|
-| 前置 task | task-01（DNS）+ task-02（infra-nginx） |
+| 前置 task | 生产独立 DNS（PrivateZone / 独立生产 DNS）+ 生产 WireGuard |
 | 端口 | :8500（HTTP API + UI） / :8600/udp（DNS 接口） |
-| 反代规则 | infra-nginx 已预配置 `consul-prod-ui.renew.com` |
+| 管理 UI 入口 | 方案 B 不经 `infra-nginx`，运维连生产 WireGuard 后直连 `http://consul-prod.renew.com:8500` |
 
 ## 架构约束
 
@@ -40,7 +40,7 @@
 ## 验证标准
 
 - [ ] `curl http://consul-prod.renew.com:8500/v1/status/leader` 返回当前 leader
-- [ ] `http://consul-prod-ui.renew.com` UI 可访问
+- [ ] 连接生产 WireGuard 后 `http://consul-prod.renew.com:8500` UI 可访问（输入 ACL Token）
 - [ ] ACL bootstrap token 已生成并安全保存
 
 ## 资源建议

@@ -85,7 +85,7 @@ setup-loki/
 
 | 变量 | 默认值 | 说明 |
 |------|--------|------|
-| `LOKI_AUTH_ENABLED` | `false` | 多租户认证开关（生产环境必须设为 `true`） |
+| `LOKI_AUTH_ENABLED` | `false` | 多租户 `X-Scope-OrgID` 隔离开关（nonprod/prod 均为单租户独立实例，统一保持 `false`） |
 | `LOKI_PORT` | 3100 | Loki HTTP API 端口 |
 | `LOKI_GRPC_PORT` | 9096 | Loki gRPC 端口（集群通信 / 内部调用） |
 | `LOKI_RETENTION_PERIOD` | 168h | 数据保留时间（7 天） |

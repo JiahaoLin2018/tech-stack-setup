@@ -74,7 +74,7 @@ action: start（默认）| stop | status | verify | logs
 | 配置项 | dev | sit | fat | uat | prod |
 |--------|-----|-----|-----|-----|------|
 | AMQP 直连域名 | `rabbitmq-dev.renew.com:5672` | `rabbitmq-sit.renew.com:5672` | `rabbitmq-fat.renew.com:5672` | `rabbitmq-uat.renew.com:5672` | `rabbitmq-prod.renew.com:5672` |
-| Web UI 域名 | `rabbitmq-dev-ui.renew.com` | `rabbitmq-sit-ui.renew.com` | `rabbitmq-fat-ui.renew.com` | `rabbitmq-uat-ui.renew.com` | `rabbitmq-prod-ui.renew.com` |
+| Web UI 域名 | `rabbitmq-dev-ui.renew.com` | `rabbitmq-sit-ui.renew.com` | `rabbitmq-fat-ui.renew.com` | `rabbitmq-uat-ui.renew.com` | `rabbitmq-prod.renew.com:15672`（生产 WireGuard 直连） |
 | 部署目录 | `/opt/tech-stack/rabbitmq-dev/` | `/opt/tech-stack/rabbitmq-sit/` | `/opt/tech-stack/rabbitmq-fat/` | `/opt/tech-stack/rabbitmq-uat/` | `/opt/tech-stack/rabbitmq-prod/` |
 | 容器名 | `tech-rabbitmq-dev` | `tech-rabbitmq-sit` | `tech-rabbitmq-fat` | `tech-rabbitmq-uat` | `tech-rabbitmq-prod` |
 | 内存配额 | 512m | 512m | 1g | 1g | 2g |

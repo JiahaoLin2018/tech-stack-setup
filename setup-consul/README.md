@@ -34,7 +34,7 @@ bash install.sh
 | SIT | `--env sit` | /opt/tech-stack/consul-sit/ | consul-sit.renew.com:8500 | http://consul-sit-ui.renew.com |
 | FAT | `--env fat` | /opt/tech-stack/consul-fat/ | consul-fat.renew.com:8500 | http://consul-fat-ui.renew.com |
 | UAT | `--env uat` | /opt/tech-stack/consul-uat/ | consul-uat.renew.com:8500 | http://consul-uat-ui.renew.com |
-| Prod | `--env prod` | /opt/tech-stack/consul-prod/ | consul-prod.renew.com:8500 | http://consul-prod-ui.renew.com |
+| Prod | `--env prod` | /opt/tech-stack/consul-prod/ | consul-prod.renew.com:8500 | http://consul-prod.renew.com:8500（生产 WireGuard 直连，无 infra-nginx） |
 
 ## 远程部署示例
 

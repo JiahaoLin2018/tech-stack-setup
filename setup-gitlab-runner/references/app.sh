@@ -33,15 +33,9 @@ startTime=$(date +%Y%m%d-%H:%M:%S)
 startTime_s=$(date +%s)
 
 #===============================================================================
-# 配置区 — 根据实际环境修改
+# 配置区 — 同机房 Harbor 模式（非生产 dev/sit/fat/uat 及自建生产机房通用）
+# 注：生产环境无论自建还是上云，均遵循方案 B 不经 infra-nginx，统一由脚本自动直连 :8605
 #===============================================================================
-# Apollo 上云模式标志（仅生产生效）
-# - false（默认/未上云）: apollo.meta=http://apollo-config-prod.renew.com         (内网 infra-nginx :80 反代到 :8605)
-# - true（生产已上云）  : apollo.meta=http://apollo-config-prod.renew.com:8605    (PrivateZone 直连，必须带端口)
-# 上云后由 setup-gitlab-runner actions/start.md 自动替换为 true，或手动编辑此文件
-# 详见 cloud-migration-reference.md §4.1
-APOLLO_CLOUD_MIGRATED="false"
-
 # 镜像仓库
 HARBOR_URL="harbor.renew.com"
 HARBOR_PROJECT="library"
@@ -194,9 +188,9 @@ function getCommonEnv() {
         domainEnv="nonprod"
     fi
 
-    # Apollo Config Service 地址（默认走 infra-nginx 反代；生产上云后追加端口 :8605 直连 PrivateZone）
+    # Apollo Config Service 地址（非生产走测试域 infra-nginx :80；生产无论自建还是上云均不经 infra-nginx，统一直连 :8605）
     APOLLO_META="http://apollo-config-${currentEnv}.renew.com"
-    if [[ "${currentEnv}" == "prod" ]] && [[ "${APOLLO_CLOUD_MIGRATED}" == "true" ]]; then
+    if [[ "${currentEnv}" == "prod" ]]; then
         APOLLO_META="${APOLLO_META}:8605"
     fi
     echo "[INFO] 环境: ${currentEnv}，Apollo Config: ${APOLLO_META}"
@@ -443,12 +437,11 @@ function getJavaEnv() {
     # 应用端口校验
     checkPort
 
-    # 优雅下线配置（滚动更新时主动注销 Consul 服务）
-    # preStopCmd 仅保存 shell 命令字符串，YAML 模板中统一用 ["/bin/sh", "-c", "..."] 格式
+    # 优雅下线配置（滚动更新时先调本机 Actuator 主动置 Consul DOWN，再等待流量排空，最后由 exec java 响应 SIGTERM 彻底注销）
+    # 需 Spring Boot 暴露 management.endpoints.web.exposure.include 中的 service-registry；若未暴露则 || true 安全降级为 sleep 10 + 优雅停机
     if [ "${k8sUpdateStrategy}" = "RollingUpdate" ]; then
-        # 等待 5 秒让 Ingress 停止转发新请求，然后注销 Consul 服务
-        preStopCmd="sleep 5 && curl -s -X PUT http://consul-${currentEnv}.renew.com:8500/v1/agent/service/deregister/${appId} || true"
-        echo "[INFO] 优雅下线: 已启用（Consul 注销）"
+        preStopCmd="curl -sf -X POST -H 'Content-Type: application/json' -d '{\"status\":\"DOWN\"}' http://127.0.0.1:${appPort}/actuator/service-registry >/dev/null 2>&1 || true; sleep 10"
+        echo "[INFO] 优雅下线: 已启用（Actuator service-registry 主动置 DOWN + sleep 10 + exec java 优雅停机）"
     else
         preStopCmd="sleep 5"
         echo "[INFO] 优雅下线: 未启用（非滚动更新）"
@@ -854,7 +847,11 @@ ${otelEnvBlock}
         lifecycle:
           preStop:
             exec:
-              command: ["/bin/sh", "-c", "${preStopCmd}"]
+              command:
+              - /bin/sh
+              - -c
+              - |-
+                ${preStopCmd}
         livenessProbe:
           httpGet:
             path: ${appHealthUri}

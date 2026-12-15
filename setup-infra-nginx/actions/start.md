@@ -47,7 +47,6 @@ def check_cross_machine_services(env_vars):
         ('Grafana nonprod',    env_vars.get('GRAFANA_NONPROD_HOST'),     3000),
         ('Prometheus nonprod', env_vars.get('PROMETHEUS_NONPROD_HOST'), 9090),
         ('K3s nonprod',        env_vars.get('K3S_NONPROD_TRAEFIK_HOST'), port),
-        ('K3s prod',           env_vars.get('K3S_PROD_TRAEFIK_HOST'),    port),
     ]
     return [(name, host, port, check_tcp(host, port)) for name, host, port in checks]
 ```
@@ -74,7 +73,6 @@ def check_cross_machine_services(env_vars):
   Grafana     (${GRAFANA_NONPROD_HOST}:3000)                    → ${GRAFANA_NONPROD_STATUS}
   Prometheus  (${PROMETHEUS_NONPROD_HOST}:9090)                 → ${PROM_NONPROD_STATUS}
   K3s nonprod (${K3S_NONPROD_TRAEFIK_HOST}:${K3S_TRAEFIK_PORT}) → ${K3S_NONPROD_STATUS}
-  K3s prod    (${K3S_PROD_TRAEFIK_HOST}:${K3S_TRAEFIK_PORT})    → ${K3S_PROD_STATUS}
   ...
 
 请确认部署方案:
@@ -152,16 +150,14 @@ with open('.env') as f:
             k, v = line.split('=', 1)
             env_vars[k.strip()] = v.strip()
 
-# 检查必填变量
+# 检查必填变量（仅测试机房全局共享层 + 非生产域，不含生产）
 required_keys = [
     'GITLAB_HOST', 'NEXUS_HOST', 'HARBOR_HOST', 'DNS_HOST',
-    'APOLLO_HOST', 'APOLLO_PROD_HOST',
-    'GRAFANA_NONPROD_HOST', 'GRAFANA_PROD_HOST',
-    'PROMETHEUS_NONPROD_HOST', 'PROMETHEUS_PROD_HOST',
-    'ALERTMANAGER_NONPROD_HOST', 'ALERTMANAGER_PROD_HOST',
-    'CONSUL_DEV_HOST', 'CONSUL_SIT_HOST', 'CONSUL_FAT_HOST', 'CONSUL_UAT_HOST', 'CONSUL_PROD_HOST',
-    'RABBITMQ_DEV_HOST', 'RABBITMQ_SIT_HOST', 'RABBITMQ_FAT_HOST', 'RABBITMQ_UAT_HOST', 'RABBITMQ_PROD_HOST',
-    'K3S_NONPROD_TRAEFIK_HOST', 'K3S_PROD_TRAEFIK_HOST',
+    'APOLLO_HOST',
+    'GRAFANA_NONPROD_HOST', 'PROMETHEUS_NONPROD_HOST', 'ALERTMANAGER_NONPROD_HOST',
+    'CONSUL_DEV_HOST', 'CONSUL_SIT_HOST', 'CONSUL_FAT_HOST', 'CONSUL_UAT_HOST',
+    'RABBITMQ_DEV_HOST', 'RABBITMQ_SIT_HOST', 'RABBITMQ_FAT_HOST', 'RABBITMQ_UAT_HOST',
+    'K3S_NONPROD_TRAEFIK_HOST',
 ]
 missing = [k for k in required_keys if not env_vars.get(k) or 'CHANGE_ME' in env_vars.get(k, '')]
 if missing:
@@ -241,13 +237,12 @@ Nexus Docker： ${HOST}:8082 → ${NEXUS_HOST}:8082
 | Harbor | `HARBOR_HOST` | `harbor.renew.com` |
 | dnsmasq Web UI | `DNS_HOST` | `dns.renew.com` |
 | Apollo Portal + 4 非生产 Config | `APOLLO_HOST` | `apollo.renew.com`、`apollo-config-{dev,sit,fat,uat}.renew.com` |
-| Apollo Prod Config | `APOLLO_PROD_HOST` | `apollo-config-prod.renew.com` |
-| Grafana × 2 | `GRAFANA_{NONPROD,PROD}_HOST` | `grafana-{nonprod,prod}-ui.renew.com` |
-| Prometheus × 2 | `PROMETHEUS_{NONPROD,PROD}_HOST` | `prometheus-{nonprod,prod}-ui.renew.com` |
-| Alertmanager × 2 | `ALERTMANAGER_{NONPROD,PROD}_HOST` | `alertmanager-{nonprod,prod}-ui.renew.com` |
-| Consul × 5 | `CONSUL_{DEV,SIT,FAT,UAT,PROD}_HOST` | `consul-{env}-ui.renew.com` |
-| RabbitMQ × 5 | `RABBITMQ_{DEV,SIT,FAT,UAT,PROD}_HOST` | `rabbitmq-{env}-ui.renew.com` |
-| K3s Traefik × 2 | `K3S_{NONPROD,PROD}_TRAEFIK_HOST` | `*.{dev,sit,fat,uat}.web/api.renew.com`、`*.prod.web/api.renew.com` |
+| Grafana nonprod | `GRAFANA_NONPROD_HOST` | `grafana-nonprod-ui.renew.com` |
+| Prometheus nonprod | `PROMETHEUS_NONPROD_HOST` | `prometheus-nonprod-ui.renew.com` |
+| Alertmanager nonprod | `ALERTMANAGER_NONPROD_HOST` | `alertmanager-nonprod-ui.renew.com` |
+| Consul × 4（非生产） | `CONSUL_{DEV,SIT,FAT,UAT}_HOST` | `consul-{dev,sit,fat,uat}-ui.renew.com` |
+| RabbitMQ × 4（非生产） | `RABBITMQ_{DEV,SIT,FAT,UAT}_HOST` | `rabbitmq-{dev,sit,fat,uat}-ui.renew.com` |
+| K3s nonprod Traefik | `K3S_NONPROD_TRAEFIK_HOST` | `*.{dev,sit,fat,uat}.web/api.renew.com` |
 
 ---
 

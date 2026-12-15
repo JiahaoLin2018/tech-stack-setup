@@ -45,7 +45,7 @@
 | `APOLLO_CONFIG_PORT_DEV/SIT/FAT/UAT` | `8601` / `8602` / `8603` / `8604` |
 | `APOLLO_ADMIN_PORT_DEV/SIT/FAT/UAT` | `8611` / `8612` / `8613` / `8614` |
 | `APOLLO_ENVS` | `dev,sit,fat,uat,pro`（Apollo 内置环境名，PRO 在 task-47 接入后可用）|
-| `APOLLO_PRO_META` | `http://apollo-config-prod.renew.com`（task-47 部署后生效）|
+| `APOLLO_PRO_META` | `http://apollo-config-prod.renew.com:8605`（task-47 部署并打通生产 WireGuard 后生效）|
 | `APOLLO_CONSUMER_TOKEN_SALT` | 至少 32 字符的安全盐值，生产建议替换 |
 | `APOLLO_NAMESPACE_LOCK_SWITCH` | 生产建议 `true`（防止多人同时修改冲突） |
 
@@ -78,7 +78,7 @@
 
 - DB 初始化必须用 `docker cp` + `exec`（禁止 `exec -i` stdin 重定向，会丢字符）
 - Portal 配置修改后必须重启 Portal 容器才生效
-- 跨网段访问生产配置：Portal 通过 `apollo-config-prod.renew.com`（infra-nginx 反代）跨网段读写生产 Config Service
+- 跨网段访问生产配置：Portal 宿主机常驻生产 WireGuard（固定 IP `10.31.0.6`，生产侧仅放行 `:8605/:8615`），通过 `http://apollo-config-prod.renew.com:8605` 单向直连生产 Config/Admin Service（不经 `infra-nginx`）
 - 容器内部通信用 Compose 服务名（`apollo-config-dev:8080` 等），合规非 IP 硬编码
 
 ## 后续步骤

@@ -117,7 +117,7 @@ apollo:
 | sit | http://apollo-config-sit.renew.com | :8612 |
 | fat | http://apollo-config-fat.renew.com | :8613 |
 | uat | http://apollo-config-uat.renew.com | :8614 |
-| prod | http://apollo-config-prod.renew.com | :8615 |
+| prod | http://apollo-config-prod.renew.com:8605（生产 DNS / 生产 WG 直连，不经 infra-nginx） | :8615 |
 
 ## 目录结构
 
@@ -170,7 +170,7 @@ apollo-portal:8070（全局唯一 Portal）
   ├── SIT → apollo-config-sit:8080 (Docker 内网)
   ├── FAT → apollo-config-fat:8080 (Docker 内网)
   ├── UAT → apollo-config-uat:8080 (Docker 内网)
-  └── PRO → apollo-config-prod.renew.com (跨网段，infra-nginx 代理)
+  └── PRO → apollo-config-prod.renew.com:8605（经生产 WireGuard 单向直连，不经 infra-nginx）
 ```
 
 ### prod 模式（独立部署于生产网段）

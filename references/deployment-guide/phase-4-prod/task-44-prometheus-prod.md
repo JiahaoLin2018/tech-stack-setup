@@ -41,8 +41,8 @@
 
 - [ ] `curl http://prometheus-prod.renew.com:9090/-/ready` 返回 ready
 - [ ] `curl http://alertmanager-prod.renew.com:9093/-/ready` 返回 ready
-- [ ] Prometheus UI 可访问：`http://prometheus-prod-ui.renew.com`（infra-nginx 跨网段反代）
-- [ ] Alertmanager UI 可访问：`http://alertmanager-prod-ui.renew.com`（infra-nginx 跨网段反代）
+- [ ] 连接生产 WireGuard 后 Prometheus UI 可访问：`http://prometheus-prod.renew.com:9090`（方案 B 域名+端口直连，无 infra-nginx）
+- [ ] 连接生产 WireGuard 后 Alertmanager UI 可访问：`http://alertmanager-prod.renew.com:9093`（方案 B 域名+端口直连，无 infra-nginx）
 - [ ] consul_sd 已发现 prod 环境服务
 - [ ] 5 个生产中间件 job 全部 UP
 - [ ] `--web.enable-remote-write-receiver` 启用（接收 Tempo metrics_generator）

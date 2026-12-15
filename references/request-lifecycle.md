@@ -23,7 +23,7 @@
 | 环境 | 公网入口 | K3s 集群 | 中间件直连域名 | OTel 推送目标 | Apollo Meta |
 |------|---------|---------|--------------|--------------|-------------|
 | dev / sit / fat / uat | edge-nginx (nonprod) :443 | k3s-nonprod.renew.com:8083 | `mysql-{env}.renew.com` 等 | `otel-nonprod.renew.com:4317` | `apollo-config-{env}.renew.com` |
-| **prod** | **edge-nginx (prod) :443**（独立 DMZ + 独立公网 IP + 物理孤岛）| **k3s-prod.renew.com:8083** | `mysql-prod.renew.com` 等 | `otel-prod.renew.com:4317` | `apollo-config-prod.renew.com` |
+| **prod** | **edge-nginx (prod) :443**（独立 DMZ + 独立公网 IP + 物理孤岛）| **k3s-prod.renew.com:8083** | `mysql-prod.renew.com` 等 | `otel-prod.renew.com:4317` | `apollo-config-prod.renew.com:8605` |
 
 > 下面以 **PROD 环境**为例追踪完整链路；nonprod 4 环境逻辑完全相同，只是中间件 / OTel / Apollo / K3s 全部走对应环境的域名。
 
@@ -72,7 +72,7 @@
 │    SPRING_PROFILES_ACTIVE: prod                                  │
 │                                                                   │
 │  ② Apollo 读取配置                                                │
-│     -Dapollo.meta=http://apollo-config-prod.renew.com             │
+│     -Dapollo.meta=http://apollo-config-prod.renew.com:8605        │
 │     → 拉取最大贷款额度、利率表、风控开关等                          │
 │                                                                   │
 │  ③ 验证用户 — 查 MySQL                                             │
@@ -169,7 +169,7 @@ loan-service / risk-service / notify-service (env=prod)
 │             {"traceId":"abc123", "level":"INFO",                  │
 │              "msg":"贷款申请创建成功", "userId":"张三"}              │
 │             自动索引为 deployment_environment=prod 标签             │
-│             生产 Loki 启用 LOKI_AUTH_ENABLED=true（多租户认证）     │
+│             生产 Loki 独占 VPC 内网（LOKI_AUTH_ENABLED=false 单租户） │
 └────────────────────────────────────────────────────────────────┘
 
     同时 Prometheus (prod) 主动拉取：
@@ -192,7 +192,7 @@ loan-service / risk-service / notify-service (env=prod)
                               ▼
 ┌────────────────────────────────────────────────────────────────┐
 │           Grafana (prod) :3000                                   │
-│           Web UI: https://grafana-prod-ui.renew.com              │
+│           Web UI: http://grafana-prod.renew.com:3000 (WireGuard) │
 │                                                                  │
 │  运维人员（生产专属看板）:                                          │
 │                                                                  │
@@ -241,10 +241,10 @@ loan-service / risk-service / notify-service (env=prod)
 | 文档库 | `mongodb-fat.renew.com:27017` | `mongodb-prod.renew.com:27017` |
 | 消息队列 | `rabbitmq-fat.renew.com:5672` | `rabbitmq-prod.renew.com:5672` |
 | 服务发现 | `consul-fat.renew.com:8500` | `consul-prod.renew.com:8500` |
-| Apollo Meta | `apollo-config-fat.renew.com` | `apollo-config-prod.renew.com` |
+| Apollo Meta | `apollo-config-fat.renew.com` | `apollo-config-prod.renew.com:8605`（生产 DNS 直连） |
 | OTel Collector | `otel-nonprod.renew.com:4317` | `otel-prod.renew.com:4317` |
 | LGT 栈 | nonprod 一套（4 环境共用，env 标签隔离） | prod 一套（独立物理） |
-| Grafana 查询 | `grafana-nonprod-ui.renew.com`，$env=fat 过滤 | `grafana-prod-ui.renew.com` |
+| Grafana 查询 | `grafana-nonprod-ui.renew.com`，$env=fat 过滤 | `grafana-prod.renew.com:3000`（生产 WireGuard 直连） |
 | 数据可见性 | 4 环境共用 LGT，通过 `env`/`deployment_environment` 标签隔离查询 | 完全独立 LGT，无任何数据交集 |
 
 > **关键**：nonprod 环境（dev/sit/fat/uat）共用 1 套 LGT 栈和 1 个 K3s 集群，通过 K8s Namespace + env 标签实现逻辑隔离；prod 环境物理孤岛，与 nonprod 无任何硬件 / 网络 / 数据交集。

@@ -244,30 +244,21 @@ SSH_CMD "docker run --rm \
 >
 > **⚠️ 敏感信息**：app.sh 中包含 `HARBOR_PASSWORD="CHANGE_ME_HARBOR_PASSWORD"` 占位符，**上传前必须替换为实际密码**。
 
-#### 6.0 生产环境上云模式确认（仅 `RUNNER_ENV=prod` 时执行）
+#### 6.0 选择部署脚本版本（双版本契约）
 
-> **非生产环境（nonprod）请跳过此子步骤**：dev / sit / fat / uat 始终使用本项目部署的中间件，无上云场景，无需确认。
+本项目提供两套完整的部署脚本，均上传至远程 `/opt/tech-stack/cicd/app.sh`（`.gitlab-ci.yml` 调用路径保持一致）：
 
-**背景**：标准 `references/app.sh` 假设业务 Pod 通过内网 infra-nginx 访问 Apollo Config Service（`apollo.meta=http://apollo-config-prod.renew.com`，不带端口由 nginx :80 → :8605 反代）。如果生产 K3s 已上云到公有云 VPC 且由 PrivateZone 接管 DNS，必须改为直连模式（`apollo.meta=http://apollo-config-prod.renew.com:8605`，带端口直连）。否则**跨域 VPN 故障 → 新 Pod 拉不到 Apollo 配置 → K3s 自愈 / HPA / 滚动更新全失败 → 业务雪崩**。详见 [cloud-migration-reference.md §4.1](../../cloud-migration-reference.md#41-dns-层阿里云-privatezone-接管)。
+| 适用架构 | 源模板 | 镜像仓库 | Apollo 地址 |
+|---------|-------|---------|------------|
+| **同机房测试 + 同机房生产**（默认，`nonprod` 必选） | `references/app.sh` | Harbor (`harbor.renew.com`) | `http://apollo-config-{env}.renew.com`（经测试机房 infra-nginx） |
+| **本地机房测试 + 阿里云生产**（`--env prod` 上云推荐） | `references/app-aliyun-prod.sh` | 阿里云 ACR（公网 `ACR_PUSH_URL` 推 / VPC 内网 `ACR_PULL_URL` 拉） | `http://apollo-config-prod.renew.com:8605`（PrivateZone / WireGuard 直连，方案 B） |
 
-**执行流程**：
+> **非生产环境（`RUNNER_ENV=nonprod`）**：固定使用 `references/app.sh`，跳至 6.1。
+> **生产环境（`RUNNER_ENV=prod`）**：通过 `AskUserQuestion` 确认生产集群位置：
+> - 选项 A：**同机房自建生产（Harbor）** → 使用 `references/app.sh`，继续 6.1~6.2
+> - 选项 B：**阿里云生产 VPC（ACR + 生产 WireGuard）** → 使用 `references/app-aliyun-prod.sh`，按 6.3 注入 `ACR_*` 变量并上传至 `/opt/tech-stack/cicd/app.sh`
 
-通过 AskUserQuestion 询问用户：
-
-- 问题：本次生产 K3s 集群所连的**中间件 / Apollo Config Service** 是否已上云到公有云 VPC？
-- 选项 A：**否，仍由本项目部署的中间件提供**（标准架构）
-  → 继续执行后续步骤 6.1~6.2，使用 `references/app.sh` 默认值（`APOLLO_CLOUD_MIGRATED="false"`）
-- 选项 B：**是，已上云到阿里云 / 腾讯云等公有云 VPC**
-  → **中止本步骤**，提示用户按下列清单先行操作，完成后重新执行 `setup-gitlab-runner start --env prod`：
-    1. 备份当前 `references/app.sh`（`cp app.sh app.sh.bak`）
-    2. 参考 `references/app-fulong-ref.sh`（已知公有云适配实现），按云端架构重写 `references/app.sh`：
-       - 将配置区 `APOLLO_CLOUD_MIGRATED="false"` 改为 `"true"`
-       - 按需替换 `HARBOR_URL` 为云镜像仓库（如 ACR）域名
-       - 检查 NEXUS / OTel / 中间件域名与端口是否需要适配 PrivateZone 直连规则
-       - 其他云厂商特定调整参考 `app-fulong-ref.sh`
-    3. 重新执行本 action
-
-#### 6.1 从 .env 读取 Harbor 密码
+#### 6.1 从 .env 读取 Harbor 密码（同机房 Harbor 模式）
 
 ```bash
 # 从 skill 目录的 .env 读取密码
@@ -310,6 +301,36 @@ SSH_CMD "grep 'HARBOR_PASSWORD=' /opt/tech-stack/cicd/app.sh | head -1"
 | `HARBOR_URL` | Harbor 地址，默认 `harbor.renew.com` |
 | `HARBOR_PROJECT` | Harbor 项目，默认 `library` |
 | `HARBOR_PASSWORD` | Harbor 密码，从 `.env` 读取 |
+
+#### 6.3 阿里云生产 ACR 模式（替代 6.1~6.2，上传 `app-aliyun-prod.sh`）
+
+```bash
+# 从 references/.env 读取 ACR 凭证与地址
+for key in ACR_PUSH_URL ACR_PULL_URL ACR_NAMESPACE ACR_USERNAME ACR_PASSWORD; do
+  val=$(grep "^${key}=" ${CLAUDE_SKILL_DIR}/references/.env | cut -d'=' -f2-)
+  if [ -z "${val}" ] || [[ "${val}" == CHANGE_ME_* ]]; then
+    echo "[ERROR] ${key} 未配置，请编辑 references/.env"
+    exit 1
+  fi
+  export "${key}=${val}"
+done
+
+# 替换占位符并上传为 /opt/tech-stack/cicd/app.sh
+sed \
+  -e "s|CHANGE_ME_ACR_PUSH_URL|${ACR_PUSH_URL}|g" \
+  -e "s|CHANGE_ME_ACR_PULL_URL|${ACR_PULL_URL}|g" \
+  -e "s|CHANGE_ME_ACR_NAMESPACE|${ACR_NAMESPACE}|g" \
+  -e "s|CHANGE_ME_ACR_USERNAME|${ACR_USERNAME}|g" \
+  -e "s|CHANGE_ME_ACR_PASSWORD|${ACR_PASSWORD}|g" \
+  ${CLAUDE_SKILL_DIR}/references/app-aliyun-prod.sh > /tmp/app.sh
+
+scp -P ${SSH_PORT:-22} /tmp/app.sh ${SSH_USER:-root}@${HOST}:/opt/tech-stack/cicd/app.sh
+SSH_CMD "chmod +x /opt/tech-stack/cicd/app.sh"
+rm -f /tmp/app.sh
+
+# 验证无 CHANGE_ME_ 残留
+SSH_CMD "grep -q 'CHANGE_ME_' /opt/tech-stack/cicd/app.sh && echo 'ERROR: CHANGE_ME_ REMAINS' || echo 'ACR_CONFIG_OK'"
+```
 
 ### 步骤 7：上传 Maven settings.xml
 

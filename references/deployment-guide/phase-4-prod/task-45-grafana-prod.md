@@ -6,14 +6,13 @@
 
 | 条件 | 说明 |
 |------|------|
-| 前置 task | task-42/43/44（Tempo/Loki/Prometheus prod 数据源）+ task-02（infra-nginx 跨网段反代） |
+| 前置 task | task-42/43/44（Tempo/Loki/Prometheus prod 数据源）+ 阿里云 PrivateZone + 生产 WireGuard |
 | 端口 | :3000 |
 
 ## 架构约束
 
 - B 类，生产物理孤岛独立 1 套
-- 自身不写 hosts.lan
-- Web UI 域名 `grafana-prod-ui.renew.com` 由全局 infra-nginx **跨网段**反代到生产 :3000
+- 生产域不部署 `infra-nginx`（方案 B），运维连接生产 WireGuard VPN 后通过阿里云 PrivateZone 域名 + 端口直连 `http://grafana-prod.renew.com:3000`
 - 生产建议 LDAP / OAuth 认证
 
 ## 关键配置
@@ -22,11 +21,10 @@
 |------|--------|
 | `ENV` | `prod` |
 | `GRAFANA_ADMIN_PASSWORD` | `<PASS>` |
-| `GRAFANA_ROOT_URL` | `http://grafana-prod-ui.renew.com` |
+| `GRAFANA_ROOT_URL` | `http://grafana-prod.renew.com:3000` |
 | `PROMETHEUS_HOST` | `prometheus-prod.renew.com` |
 | `TEMPO_HOST` | `tempo-prod.renew.com` |
 | `LOKI_HOST` | `loki-prod.renew.com` |
-| Loki 租户头 | `X-Scope-OrgID: prod`（task-43 开启 `LOKI_AUTH_ENABLED=true` 后必需；skill 模板未注入，部署后**手动**在 Grafana UI 编辑 Loki 数据源添加 Custom HTTP Header） |
 | 容器内存 | 512m |
 
 ## 部署命令
@@ -38,8 +36,8 @@
 
 ## 验证标准
 
-- [ ] `http://grafana-prod-ui.renew.com` 可登录
-- [ ] 三个数据源就绪（Prometheus / Tempo / Loki）Test 全绿（Loki 数据源需先在 UI 手动添加 `X-Scope-OrgID: prod` 自定义头后 Test 才会变绿）
+- [ ] 连接生产 WireGuard 后 `http://grafana-prod.renew.com:3000` 可登录
+- [ ] 三个数据源就绪（Prometheus / Tempo / Loki）自动 Provisioning 且 Test 全绿
 - [ ] 生产 Dashboard 数据正常
 
 ## 资源建议

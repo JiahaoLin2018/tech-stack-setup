@@ -27,18 +27,18 @@
 
 ### 配置中心
 
-- [ ] Apollo Portal 中 PRO 环境状态可用
-- [ ] 生产微服务正确拉取 Apollo 配置（`apollo.meta=http://apollo-config-prod.renew.com`）
+- [ ] Apollo Portal 中 PRO 环境状态可用（经生产 WireGuard 挂载）
+- [ ] 生产微服务正确拉取 Apollo 配置（`apollo.meta=http://apollo-config-prod.renew.com:8605`，PrivateZone 直连）
 - [ ] 配置变更实时生效（修改 → Pod 监听 → 业务热更新）
 
-### 可观测性
+### 可观测性与运维接入（方案 B）
 
-- [ ] Grafana 生产看板数据正常（`grafana-prod-ui.renew.com`）
+- [ ] 运维连入生产 WireGuard VPN（`10.31.0.0/24`）后可直连 `http://grafana-prod.renew.com:3000`
 - [ ] 链路追踪数据正常（Tempo prod，TraceQL 按 `resource.deployment.environment="prod"` 过滤）
 - [ ] 日志聚合正常（Loki prod，LogQL 按 `deployment_environment="prod"` 过滤）
-- [ ] Prometheus 指标采集正常（含 `env=prod` 标签）
-- [ ] 告警规则已配置并生效（Alertmanager → 钉钉 / 邮件）
-- [ ] Trace ↔ Log ↔ Metrics 三向跳转可用
+- [ ] Prometheus（`:9090`）与 Alertmanager（`:9093`）指标采集与告警推送正常（钉钉 / 邮件）
+- [ ] RabbitMQ 管理台（`http://rabbitmq-prod.renew.com:15672`）与 Consul UI（`http://consul-prod.renew.com:8500`）仅在连生产 WireGuard 时可达
+- [ ] 阿里云安全组入方向仅放行 `TCP 80/443` + 1 个 WireGuard 隐身 UDP 端口，公网 `22`/数据库/K3s 已彻底封死
 
 ### 服务治理
 
@@ -50,8 +50,8 @@
 
 - [ ] GitLab Runner prod 在线，tag = `prod`
 - [ ] Pipeline 触发后由 prod tag Runner 接管
-- [ ] 镜像可推送到 Harbor，K3s prod 可拉取
-- [ ] `kubectl apply` 滚动更新成功
+- [ ] 镜像可推送到阿里云 ACR，K3s prod 可拉取
+- [ ] `kubectl apply` 经生产 WireGuard 滚动更新成功
 
 ## 上线发布流程
 

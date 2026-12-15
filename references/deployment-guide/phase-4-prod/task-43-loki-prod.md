@@ -12,7 +12,7 @@
 ## 架构约束
 
 - B 类，生产物理孤岛独立 1 套
-- **生产强制 `LOKI_AUTH_ENABLED=true`**（多租户认证）
+- 生产单租户独占 VPC，保持 `LOKI_AUTH_ENABLED=false`（通过 VPC 安全组 + 生产 WireGuard 隔离访问，避免无 `X-Scope-OrgID` 报 401）
 - ruler 推送告警到 `alertmanager-prod.renew.com:9093`（task-44 提供）
 
 ## 关键配置
@@ -20,7 +20,7 @@
 | 变量 | prod 值 |
 |------|--------|
 | `ENV` | `prod` |
-| `LOKI_AUTH_ENABLED` | `true`（强制） |
+| `LOKI_AUTH_ENABLED` | `false`（单租户 VPC 隔离） |
 | `ALERTMANAGER_HOST` | `alertmanager-prod.renew.com` |
 | `LOKI_MEMORY_LIMIT` | `1g` |
 
@@ -33,10 +33,10 @@
 
 ## 验证标准
 
-- [ ] `curl http://loki-prod.renew.com:3100/ready` 返回 ready（`/ready` `/metrics` 为控制面端点，无需租户头）
-- [ ] OTLP 推送：`POST http://loki-prod.renew.com:3100/otlp/v1/logs`（数据面端点，必须带 `X-Scope-OrgID`）
-- [ ] 查询接口：`GET http://loki-prod.renew.com:3100/loki/api/v1/labels`（数据面端点，必须带 `X-Scope-OrgID`）
-- [ ] `LOKI_AUTH_ENABLED=true` 已生效
+- [ ] `curl http://loki-prod.renew.com:3100/ready` 返回 ready
+- [ ] OTLP 推送：`POST http://loki-prod.renew.com:3100/otlp/v1/logs` 返回 200/204
+- [ ] 查询接口：`GET http://loki-prod.renew.com:3100/loki/api/v1/labels` 返回 200
+- [ ] `LOKI_AUTH_ENABLED=false` 与 OTel Collector / Grafana 数据源保持一致
 
 ## 资源建议
 
@@ -50,8 +50,8 @@
 
 ## 注意事项
 
-- 多租户认证开启后，所有客户端（OTel Collector / Grafana / ruler）必须传 `X-Scope-OrgID` 头
-- 任务 task-46 OTel Collector prod 配置中需对应设置租户
+- 生产 Loki `:3100` 端口仅在生产 VPC 安全组内对 OTel Collector prod / Grafana prod 放行，禁止暴露公网
+- 如未来演进为多租户 SaaS 共享 Loki，再统一开启 `LOKI_AUTH_ENABLED=true` 并同步在 OTel Collector 与 Grafana 数据源配置 `X-Scope-OrgID` 请求头
 
 ## 后续步骤
 

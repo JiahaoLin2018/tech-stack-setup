@@ -9,9 +9,10 @@ env/*.md
 # 运行时数据
 **/data/
 
-# Harbor 安装包缓存（保留 .gitkeep）
+# Harbor 安装包缓存（保留占位与说明，安装包不入库）
 setup-harbor/cache/*
 !setup-harbor/cache/.gitkeep
+!setup-harbor/cache/README.md
 
 # OS
 .DS_Store

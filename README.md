@@ -9,54 +9,42 @@
 ## 架构总览
 
 ```
-┌─────────────────────────────────────────────────────────────────────┐
-│              全局共享层（Global Internal Zone，1 套）                  │
-│  网络基座: setup-dns · setup-infra-nginx                            │
-│  研发资产: setup-gitlab · setup-nexus · setup-harbor                │
-└─────────────────────────────────────────────────────────────────────┘
-                                │
-                  ┌─────────────┴─────────────┐
-                  ▼                           ▼
-       ┌──────────────────┐         ┌──────────────────┐
-       │  非生产域 NonProd │         │  生产域 Prod      │
-       │                  │         │  （物理孤岛）     │
-       │  共用 1 套:       │         │  独立 1 套:       │
-       │   K3s + LGT 栈    │         │   K3s + LGT 栈    │
-       │   GitLab Runner  │         │   GitLab Runner  │
-       │   Apollo (10 容器)│         │   Apollo (3 容器) │
-       │                  │         │                  │
-       │  环境级独立 4 套: │         │  环境级独立 1 套: │
-       │   MySQL × 4      │         │   MySQL × 1      │
-       │   Redis × 4      │         │   Redis × 1      │
-       │   MongoDB × 4    │         │   MongoDB × 1    │
-       │   RabbitMQ × 4   │         │   RabbitMQ × 1   │
-       │   Consul × 4     │         │   Consul × 1     │
-       │  Dev/SIT/FAT/UAT │         │  Prod            │
-       └────────┬─────────┘         └────────┬─────────┘
-                ▼                            ▼
-     ┌──────────────────────┐   ┌──────────────────────┐
-     │ DMZ edge-nginx       │   │ DMZ edge-nginx       │
-     │ (nonprod 独立公网 IP) │   │ (prod 独立公网 IP)    │
-     └──────────────────────┘   └──────────────────────┘
-            │                              │
-            ▼                              ▼
-     公网用户访问 *.{env}.web/api.renew.com
+┌─────────────────────────────────────────────────────────────────────────┐
+│   FinTech 双域物理孤岛架构（无论自建机房还是上云，均严格遵循同一套布局）   │
+├───────────────────────────────────┬─────────────────────────────────────┤
+│  非生产域（测试机房 / 非生产 VPC） │  生产域（物理孤岛：阿里云/独立机房） │
+│  ① 测试域独有（生产不部署）:       │  ① 生产对标底座（1:1 替代测试底座）: │
+│    infra-nginx (:80/:2222 零生产) │    生产 DNS (PrivateZone/独立DNS)   │
+│    GitLab EE · Nexus OSS          │    生产镜像库 (ACR/独立生产Harbor)  │
+│  ② 测试底座（与生产 1:1 对标）:    │  ② 生产运行层 PROD:                 │
+│    dnsmasq (27条) · Harbor        │    K3s prod (10.32/10.33)           │
+│  ③ 非生产运行层 (DEV/SIT/FAT/UAT): │    Apollo PRO (:8605/:8615+独立DB)  │
+│    K3s nonprod + LGT 栈           │    LGT 栈 + Grafana prod (:3000)    │
+│    4 套独立中间件 ×5               │    生产独立中间件 ×1                 │
+│    Apollo ×4 + ★Portal (10.31.0.6)│    WireGuard prod (10.31.0.0/24)    │
+│    runner-nonprod +               │  ③ 安全边界（无 prod-infra-nginx）: │
+│    ★runner-prod (10.31.0.5)       │    公网仅 TCP 80/443 + 1个隐身 UDP  │
+│    WireGuard nonprod (10.21/24)   │    运维 WG 后 域名:端口 直连 UI      │
+└─────────────────┬─────────────────┴──────────────────┬──────────────────┘
+                  ▼                                    ▼
+       DMZ edge-nginx (nonprod)             DMZ edge-nginx (prod)
+       独立公网 IP / 非生产边界              独立公网 IP / 生产边界
 ```
 
-> **三大逻辑域 + 两条 DMZ 安全边界**。详细拓扑见 [架构蓝图](architecture-blueprint.md)。
+> **核心隔离思想（云/机房无关）**：无论本地/非生产环境是自建还是上云，无论生产环境是自建还是上云，都必须严格遵循这套布局与隔离准则——测试域独有 `infra-nginx :80/2222` / GitLab / Nexus / Apollo Portal / 双 GitLab Runner；`dnsmasq` 与 `Harbor` 1:1 对标生产独立 DNS 与镜像仓库；生产域不部署 `infra-nginx`，对测试域**零反向依赖**（仅 `★runner-prod` 与 `★Apollo Portal` 唯二单向跨生产 WireGuard 通道）。详见 [架构蓝图](architecture-blueprint.md) 与 [生产上云参考](cloud-migration-reference.md)。
 
 ### 部署五阶段
 
 ```
 阶段一: 全局基建      DNS → infra-nginx → GitLab/Nexus/Harbor (并行)
    ↓
-阶段二: 配置中心      Apollo nonprod (10 容器一次到位)
+阶段二: 配置中心      Apollo nonprod (10 容器，含全局单门户 Portal)
    ↓
-阶段三: 非生产建设    中间件 ×4 环境 → K3s nonprod → LGT nonprod → Runner → CI/CD demo
+阶段三: 非生产建设    中间件 ×4 → K3s nonprod → LGT nonprod → Runner → edge-nginx + WireGuard nonprod
    ↓
-阶段四: 生产防线      中间件 prod → Apollo prod (3 容器) → K3s prod → LGT prod → Runner
+阶段四: 生产防线      PrivateZone + ACR + 生产中间件 → Apollo prod (3 容器) → K3s + LGT + WireGuard prod → Runner prod
    ↓
-阶段五: 外网放行      edge-nginx prod (DMZ) → 公网 DNS 解析 → 全线贯通
+阶段五: 外网放行      edge-nginx prod (DMZ，按域名公开/白名单) → 公网 DNS → 全线贯通
 ```
 
 ---
@@ -113,15 +101,15 @@ cd setup-mysql && bash install.sh
 
 | 分层 | 服务 | 用途 |
 |------|------|------|
-| **全局共享层** |||
-| DNS | dnsmasq | 局域网 *.renew.com 域名解析（架构基石，最先部署） |
-| 内部入口 | infra-nginx | 内部 Web UI 统一反代 + SSH/Docker stream 透传 + 业务域名内网直达 K3s |
+| **全局共享层（测试机房独有）** |||
+| DNS | dnsmasq | 测试机房局域网 `*.renew.com` 域名解析（生产对标阿里云 PrivateZone） |
+| 内部入口 | infra-nginx | 测试机房内部 Web UI 统一反代 + SSH/Docker stream 透传 + 非生产业务内网直达（不反代生产） |
 | 研发支撑 | GitLab EE 17.8 | 代码托管 + CI/CD（企业版，含许可证激活） |
 | 研发支撑 | Nexus 3.87 OSS | Maven 私有仓库 + Docker Registry |
-| 研发支撑 | Harbor 2.12 | Docker 镜像仓库 + Trivy 漏洞扫描 |
+| 研发支撑 | Harbor 2.12 | 测试环境 Docker 镜像仓库 + Trivy 漏洞扫描（生产对标阿里云 ACR） |
 | **环境级独立层（每环境独立实例）** |||
-| 数据存储 | MySQL 8.4 LTS | 业务主数据库（与 Apollo 专用 MySQL 完全分离） |
-| 数据存储 | Redis 8.0 | 缓存 / 分布式锁 / 会话；ACL 三类用户最小权限 |
+| 数据存储 | MySQL 8.4 LTS | 业务主数据库（与 Apollo 专用 MySQL 完全分离；生产可选 RDS） |
+| 数据存储 | Redis 8.0 | 缓存 / 分布式锁 / 会话；ACL 三类用户最小权限（生产可选 Tair） |
 | 数据存储 | MongoDB 8.0 | 文档数据库；启用 `security.authorization` |
 | 消息中间件 | RabbitMQ 4.0 | 异步消息 / Quorum Queue；内置 Prometheus 指标插件 |
 | 服务治理 | Consul 1.20 | 服务注册与发现，作为 Prometheus consul_sd 源 |
@@ -130,10 +118,11 @@ cd setup-mysql && bash install.sh
 | 可观测性 | OTel Collector 0.120 | Traces/Logs 统一接收网关 |
 | 可观测性 | Tempo 2.7 | 分布式链路追踪后端 |
 | 可观测性 | Loki 3.5 | 日志聚合后端，OTLP 原生接收 |
-| 可观测性 | Prometheus v3.2 + Alertmanager v0.28 | 指标采集 + 告警；nonprod 采集 4 套环境 |
-| 可观测性 | Grafana 11.4 | 统一可视化看板（Trace↔Log↔Metrics 三向跳转） |
-| 研发支撑 | GitLab Runner 17.8 | CI/CD 执行器 + CI Job 执行环境一站式部署 |
-| 接入层 | edge-nginx 1.27 | 公网业务流量入口（DMZ 区），nonprod/prod 双实例物理隔离 |
+| 可观测性 | Prometheus v3.2 + Alertmanager v0.28 | 指标采集 + 告警；生产经 WireGuard 直连 `:9090` / `:9093` |
+| 可观测性 | Grafana 11.4 | 统一可视化看板；生产经 WireGuard 直连 `grafana-prod.renew.com:3000` |
+| 研发支撑 | GitLab Runner 17.8 | 均部署于测试机房；`runner-prod` 常驻生产 WireGuard 推 ACR 并发布生产 K3s |
+| 接入层 | edge-nginx 1.27 | 公网业务流量入口（DMZ 区），按域名支持公开与渠道/后台 IP 白名单 |
+| 接入层 | WireGuard (`wg-easy` v14) | 测试（`10.21.0.0/24`）与生产（`10.31.0.0/24`）双独立隐身加密隧道 |
 | **配置中心（D 类合并部署）** |||
 | 服务治理 | Apollo 2.5.0 | nonprod 一次拉起 10 容器 + prod 一次拉起 3 容器；内置专用 MySQL |
 | **业务接入指导（E 类）** |||
@@ -154,7 +143,8 @@ cd setup-mysql && bash install.sh
 ### 各服务安全要点
 
 - [ ] **dnsmasq**：Web UI（:5380）生产环境关闭或限 IP；:53 防火墙仅允许局域网
-- [ ] **infra-nginx / edge-nginx**：内部入口限来源 IP（内网/VPN）；外部入口配置 HTTPS（TLS 1.2+）+ HSTS + 限流 + IP 白名单
+- [ ] **infra-nginx / edge-nginx**：`infra-nginx` 仅服务测试机房内网（不含生产反代）；`edge-nginx` 配置 HTTPS（TLS 1.2+）+ HSTS + 限流 + 按域名公开/IP 白名单（前置 SLB/WAF 时开启 `real-ip.conf`）
+- [ ] **WireGuard (`wg-easy`)**：阿里云生产安全组仅放行 `TCP 80/443` + 1 个高位隐身 UDP 端口，彻底封死公网 `22`/数据库/K3s；管理台 `:51821` 锁死 `127.0.0.1`；`runner-prod`（`10.31.0.5`）与 `Apollo Portal`（`10.31.0.6`）按最小端口白名单放行
 - [ ] **GitLab**：默认禁用公开注册；首次登录修改 root 密码；许可证 Plan 验证为 `ultimate`；启用 SMTP
 - [ ] **Nexus**：首次登录修改 admin 密码（`/nexus-data/admin.password`）；禁用匿名访问
 - [ ] **Harbor**：修改 admin 密码；启用 Trivy 漏洞扫描；生产建议启用 HTTPS
@@ -164,9 +154,9 @@ cd setup-mysql && bash install.sh
 - [ ] **RabbitMQ**：默认 guest 仅 localhost；自定义管理员；Quorum Queue 业务声明
 - [ ] **Consul**：**生产环境必须开启 ACL** + Gossip 加密（`CONSUL_ENCRYPT_KEY`）
 - [ ] **Apollo**：首次登录修改 Portal 默认密码（apollo/admin）；生产开启访问认证
-- [ ] **Loki**：**生产环境 `LOKI_AUTH_ENABLED=true`** 启用多租户认证
-- [ ] **Grafana**：必须修改 `GRAFANA_ADMIN_PASSWORD`；生产建议 LDAP/OAuth
-- [ ] **Prometheus / Alertmanager**：默认无认证，生产通过 infra-nginx 反代加 basic auth
+- [ ] **Loki**：nonprod/prod 均为单租户独立实例，保持 `LOKI_AUTH_ENABLED=false`，通过内网安全组仅放行 OTel Collector 与 Grafana 访问 `:3100`
+- [ ] **Grafana**：必须修改 `GRAFANA_ADMIN_PASSWORD`；生产建议 LDAP/OAuth；生产仅经生产 WireGuard 访问 `grafana-prod.renew.com:3000`
+- [ ] **Prometheus / Alertmanager**：默认无认证；测试域经 `infra-nginx` 反代，生产域仅限 VPC 内网与生产 WireGuard 访问 `:9090` / `:9093`
 - [ ] **Harbor / K3s**：生产建议用 Robot Account（只读）替代 admin 密码，存储在 namespace `harbor-registry` Secret
 
 ---
@@ -212,6 +202,7 @@ cd setup-mysql && bash install.sh
 | `setup-otel-collector` | 可观测性（B） | `/setup-otel-collector start --env <nonprod\|prod>` |
 | `setup-k3s` | 业务底座（B ×2） | `/setup-k3s start --env <nonprod\|prod>` |
 | `setup-edge-nginx` | DMZ 入口（B ×2） | `/setup-edge-nginx start --env <nonprod\|prod> \| add-route --mode <public\|whitelist>` |
+| `setup-wireguard` | VPN 接入（B ×2） | `/setup-wireguard start --env <nonprod\|prod> \| stop \| status \| verify \| logs` |
 | `setup-gitlab-runner` | CI/CD 执行（B ×2） | `/setup-gitlab-runner start --env <nonprod\|prod> \| register \| verify \| unregister` |
 | `setup-cicd` | 业务接入指导（E） | `/setup-cicd demo \| integrate`（不接受 `--env`） |
 
@@ -221,19 +212,22 @@ cd setup-mysql && bash install.sh
 
 ```
 tech-stack-setup/
-├── CLAUDE.md                         ← AI 决策上下文（自动加载）
+├── CLAUDE.md                         ← AI 决策上下文（与 AGENTS.md 同步）
+├── AGENTS.md                         ← AI 决策上下文
 ├── README.md                         ← 本文件
-├── architecture-blueprint.md         ← 架构蓝图（最终权威）
+├── architecture-blueprint.md         ← 架构蓝图（最终权威，v2.0.0）
+├── cloud-migration-reference.md      ← 生产上云自治方案（PrivateZone/ACR/双 WireGuard）
 ├── references/
 │   ├── README.md                     ← 文档索引、分层架构图
 │   ├── deployment-principles.md      ← 核心原则、前置准备、实战经验
-│   ├── network-architecture.md       ← 网络拓扑、四层域名、DNS 解析
+│   ├── network-architecture.md       ← 网络拓扑、双 WireGuard、四层域名、DNS 解析
 │   ├── configuration-reference.md    ← 跨节点连接清单
 │   ├── observability-pipeline.md     ← OTel 数据流、双方案接入
 │   ├── request-lifecycle.md          ← 请求穿越案例
 │   ├── resource-planning.md          ← 资源估算、高可用、备份
-│   └── deployment-guide/             ← 五阶段 50 个 task 模板库
+│   ├── deployment-guide/             ← 五阶段 task 模板库
+│   └── idc-legacy-reference/         ← 老机房历史参考与脱敏迁移脚本（非现行标准）
 ├── deployment-plan/                  ← 实际部署计划（动态生成产物）
 ├── env/                              ← 运行时密码本（禁止入 git）
-└── setup-*/                          ← 20 个 skill（每个含 SKILL.md + actions/ + references/ + README.md + install.sh）
+└── setup-*/                          ← 21 个 skill（每个含 SKILL.md + actions/ + references/ + README.md + install.sh）
 ```

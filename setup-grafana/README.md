@@ -8,8 +8,8 @@
 
 | 环境 | 说明 | 部署目录 | 容器名 | Web UI 域名 |
 |------|------|---------|--------|-------------|
-| `nonprod` | 非生产共用（默认） | `/opt/tech-stack/grafana-nonprod/` | `tech-grafana-nonprod` | `grafana-nonprod-ui.renew.com` |
-| `prod` | 生产独立 | `/opt/tech-stack/grafana-prod/` | `tech-grafana-prod` | `grafana-prod-ui.renew.com` |
+| `nonprod` | 非生产共用（默认） | `/opt/tech-stack/grafana-nonprod/` | `tech-grafana-nonprod` | `http://grafana-nonprod-ui.renew.com`（测试域 infra-nginx） |
+| `prod` | 生产独立 | `/opt/tech-stack/grafana-prod/` | `tech-grafana-prod` | `http://grafana-prod.renew.com:3000`（生产 WireGuard + PrivateZone 直连） |
 
 ## 安装
 

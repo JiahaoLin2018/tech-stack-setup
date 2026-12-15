@@ -84,15 +84,15 @@ setup-dns 是全局唯一服务，传入 `--env` 参数将**立即报错退出**
 | 层级 | 命名规则 | 是否写入 hosts.lan | 示例 |
 |------|---------|-----------------|------|
 | ① 全局唯一 | `{service}.renew.com` | **否**（泛解析→infra-nginx 代理） | `gitlab.renew.com` |
-| ② 域级共用 — 数据端口 | `{service}-{nonprod\|prod}.renew.com` | **是**（直连数据端口） | `otel-nonprod.renew.com` |
-| ② 域级共用 — Web UI | `{service}-{nonprod\|prod}-ui.renew.com` | **否**（泛解析→infra-nginx 代理） | `grafana-nonprod-ui.renew.com` |
-| ③ 非生产独有 | `{service}.renew.com` | **否**（泛解析→infra-nginx 代理） | `apollo.renew.com` |
-| ④ 环境级直连 | `{service}-{env}.renew.com` | **是**（直连数据端口） | `mysql-dev.renew.com` |
-| ④ 环境级 Web UI | `{service}-{env}-ui.renew.com` | **否**（泛解析→infra-nginx 代理） | `consul-dev-ui.renew.com` |
-| ④ Apollo Config | `apollo-config-{env}.renew.com` | **否**（泛解析→infra-nginx 代理） | `apollo-config-fat.renew.com` |
-| ④ 业务应用 | `{project}.{env}.{web\|api}.renew.com` | **否**（泛解析→infra-nginx→K3s） | `zoro.fat.web.renew.com` |
+| ② 非生产域级 — 数据端口 | `{service}-nonprod.renew.com` | **是**（直连数据端口） | `otel-nonprod.renew.com` |
+| ② 非生产域级 — Web UI | `{service}-nonprod-ui.renew.com` | **否**（泛解析→测试域 infra-nginx） | `grafana-nonprod-ui.renew.com` |
+| ③ 非生产独有 | `{service}.renew.com` | **否**（泛解析→测试域 infra-nginx） | `apollo.renew.com` |
+| ④ 非生产环境级直连 | `{service}-{dev\|sit\|fat\|uat}.renew.com` | **是**（直连数据端口） | `mysql-dev.renew.com` |
+| ④ 非生产环境级 Web UI | `{service}-{dev\|sit\|fat\|uat}-ui.renew.com` | **否**（泛解析→测试域 infra-nginx） | `consul-dev-ui.renew.com` |
+| ④ Apollo Config | `apollo-config-{env}.renew.com` | 非生产：**否**；生产：**是**（1 条，供 Portal/Runner 经生产 WG 直连 `:8605`） | `apollo-config-fat.renew.com` / `apollo-config-prod.renew.com` |
+| ④ 非生产业务应用 | `{project}.{dev\|sit\|fat\|uat}.{web\|api}.renew.com` | **否**（泛解析→测试域 infra-nginx→K3s） | `zoro.fat.web.renew.com` |
 
-**核心规则**：hosts.lan 只写需要 Pod/微服务 **直接 TCP 连接** 的域名；通过 infra-nginx HTTP 反代访问的域名全部不写，泛解析自动处理。
+**核心规则**：测试机房 `hosts.lan` 仅登记 27 条非生产直连与 1 条 `apollo-config-prod.renew.com`；生产域全部 13 条内网域名归生产独立 DNS（阿里云 PrivateZone 或独立生产 dnsmasq）管理，生产不部署 `infra-nginx`。
 
 ### DNS 解析优先级
 

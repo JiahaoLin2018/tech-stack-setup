@@ -26,98 +26,92 @@
 
 ### 1. 架构分层总览
 
-整个基础设施划分为 **一个全局共享层** + **两大逻辑域** + **两条外网安全边界**，遵循"计算/监控资源非生产可合用，数据/状态组件各环境彻底隔离"的核心策略。
+整个基础设施划分为 **两大物理隔离域（非生产域 vs 生产域）** + **两条独立外网安全边界（DMZ + 双 WireGuard）**，遵循 **"云 / 机房无关的双域物理孤岛法则"** 与 **"计算/监控资源非生产可合用，数据/状态组件各环境彻底隔离"** 的核心策略。
 
-> **术语约定**：
+> **核心设计哲学（无论自建机房还是上云，均严格遵循同一套布局）**：
 >
-> - **全局共享层 (Global Internal Zone)** = 跨域共享的研发资产与内网基座（DNS / infra-nginx / GitLab / Nexus / Harbor），**全局唯一**一套，不属于任何一个域。
-> - **域 (Zone)** = 物理 / 网络隔离单元，共两个：**Non-Prod**（非生产域）和 **Prod**（生产域）。两域之间在硬件、网络、数据上零交集。
-> - **环境 (Env)** = 业务阶段，共五个：Dev / SIT / FAT / UAT（位于非生产域）、Prod（位于生产域）。
-> - 非生产域内承载 4 个环境，生产域内仅承载 1 个环境。下文所有"跨环境隔离"讨论都发生在**非生产域内部**；非生产与生产之间是**跨域物理隔离**。
+> - **非生产域（测试机房 / 非生产 VPC）**：承载研发资产（`infra-nginx :80/2222` · `GitLab` · `Nexus` · 全局单门户 `Apollo Portal` · 双 `GitLab Runner`）、非生产底座（`dnsmasq` · `Harbor`）以及 `Dev / SIT / FAT / UAT` 4 套运行环境。
+> - **生产域（阿里云生产 VPC / 独立生产机房）**：**始终是彻底自洽的“物理孤岛”**——**无论生产是上云还是自建机房**，都不部署 `infra-nginx`，都必须拥有自己独立的 **生产 DNS**（上云用阿里云 PrivateZone / 自建用独立生产 dnsmasq）、独立的 **生产镜像仓库**（上云用阿里云 ACR / 自建用独立生产 Harbor）、独立的 **生产 WireGuard VPN**，以及部署在生产运行层的 **`Apollo PRO`（Config `:8605` / Admin `:8615` + 独立 DB）**、生产 K3s、生产 LGT 监控栈与生产中间件。
+> - **严格单向跨界（唯二受控通道，零反向依赖）**：非生产域 → 生产域**严格只有 2 个服务**（`gitlab-runner prod` 与 `Apollo Portal`），经生产 WireGuard 最小端口白名单单向放行；生产域 → 非生产域**永远为 0 个服务**。即便测试机房整体断电断网，生产业务运行、Pod 自愈扩容、运维排障与告警也 100% 不受影响。
 
 ```
-┌─────────────────────────────────────────────────────────────────────────────┐
-│                       FinTech 级纯粹隔离架构总览                              │
-├─────────────────────────────────────────────────────────────────────────────┤
-│                                                                             │
-│  ┌─────────────────────────────────────────────────────────────────────┐   │
-│  │               全局内网核心区 (Global Internal Zone)                  │   │
-│  │                                                                     │   │
-│  │  网络基座:    setup-dns · setup-infra-nginx                         │   │
-│  │  研发资产:    setup-gitlab · setup-nexus · setup-harbor             │   │
-│  └─────────────────────────────────────────────────────────────────────┘   │
-│                               │                                            │
-│         ┌─────────────────────┴──────────────────────┐                    │
-│         ▼                                            ▼                    │
-│  ┌──────────────────────────────┐  ┌──────────────────────────────────┐  │
-│  │  非生产环境域                 │  │  生产环境域                       │  │
-│  │  (Non-Prod Domain)           │  │  (Prod Domain)                   │  │
-│  │                              │  │                                  │  │
-│  │  共用底座:                   │  │  物理孤岛:                       │  │
-│  │    setup-k3s (非生产集群)    │  │    setup-k3s (生产专属集群)       │  │
-│  │    gitlab-runner (non-prod)  │  │    gitlab-runner (prod)          │  │
-│  │                              │  │                                  │  │
-│  │  可观测性 (LGT 栈):          │  │  可观测性 (LGT 栈):              │  │
-│  │    otel-collector (nonprod)  │  │    otel-collector (prod)         │  │
-│  │    loki / tempo / prometheus │  │    loki / tempo / prometheus     │  │
-│  │    grafana (nonprod 共用)    │  │    grafana (prod 专属)           │  │
-│  │                              │  │                                  │  │
-│  │  配置中心:                   │  │  配置中心:                       │  │
-│  │    Apollo Portal + MySQL     │  │    Apollo Config/Admin (prod)    │  │
-│  │    Apollo Config/Admin ×4    │  │    Apollo 专用 MySQL (prod)      │  │
-│  │    (dev/sit/fat/uat)         │  │                                  │  │
-│  │                              │  │                                  │  │
-│  │  环境级独立 ×4:              │  │  生产级独立:                     │  │
-│  │    Dev / SIT / FAT / UAT     │  │    Prod                         │  │
-│  │    每环境独立中间件 + 配置    │  │    独立中间件 + 配置              │  │
-│  └──────────────┬───────────────┘  └─────────────────┬────────────────┘  │
-│                 │                                    │                   │
-│                 ▼                                    ▼                   │
-│      ┌──────────────────────┐             ┌──────────────────────┐       │
-│      │  DMZ 外网边界(非生产) │             │  DMZ 外网边界(生产)   │       │
-│      │  setup-edge-nginx    │             │  setup-edge-nginx    │       │
-│      │  [独立公网IP/隔离机房]│             │  [独立公网IP/物理孤岛]│       │
-│      └──────────────────────┘             └──────────────────────┘       │
-└─────────────────────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────────────────────┐
+│           FinTech 级双域物理孤岛架构总览（自建机房 / 公有云通用布局）          │
+├──────────────────────────────────────────────────────────────────────────────┤
+│  外网/VPN 入口：                                                              │
+│    测试边界: edge-nginx (nonprod) :443  |  WireGuard nonprod (10.21.0.0/24)  │
+│    生产边界: edge-nginx (prod)    :443  |  WireGuard prod    (10.31.0.0/24)  │
+│                                            (公网仅开 80/443 + 1个隐身 UDP)   │
+├──────────────────────────────────────┬───────────────────────────────────────┤
+│  非生产域（自建测试机房 10.20/16）    │  生产域（物理孤岛 10.30/16）          │
+│                                      │  （阿里云 VPC 或独立生产机房）         │
+│  ① 测试域独有（生产不部署）:          │                                       │
+│    infra-nginx (:80/:2222 零生产规则) │  ① 生产对标底座（1:1 替代机房底座）:  │
+│    GitLab EE · Nexus OSS             │    生产 DNS（阿里云 PrivateZone /      │
+│                                      │            或独立生产 dnsmasq，13条） │
+│  ② 测试底座（与生产 1:1 对标）:       │    生产镜像库（阿里云 ACR /            │
+│    dnsmasq (hosts.lan 27条)          │              或独立生产 Harbor）      │
+│    Harbor  (测试镜像仓库)            │                                       │
+│                                      │  ② 生产域 PROD 运行层:                │
+│  ③ 非生产域运行层 (DEV/SIT/FAT/UAT): │    K3s prod (Pod 10.32 / Svc 10.33)   │
+│    K3s nonprod (Pod 10.22/Svc 10.23) │    Apollo PRO (:8605/:8615 + 独立DB)  │
+│    LGT 栈 + Grafana nonprod          │    LGT 栈 + Grafana prod (:3000)      │
+│    4 套独立中间件 (MySQL/Redis/      │    生产独立中间件 ×1 (RDS/MySQL ·     │
+│      MongoDB/RabbitMQ/Consul ×4)     │      Redis · Mongo · RMQ · Consul ACL)│
+│    Apollo Config/Admin ×4 + 非生产DB │                                       │
+│    ★ Apollo Portal (单门户,10.31.0.6)│  ③ 方案 B 运维边界（无 infra-nginx）: │
+│    runner-nonprod (tag: non-prod)    │    运维连生产 WG 后 域名:端口 直连 UI  │
+│    ★ runner-prod  (放非生产域,       │    Alertmanager → 公网钉钉 / SMTP     │
+│                    WG 10.31.0.5)     │                                       │
+└──────────────────┬───────────────────┴──────────────────▲────────────────────┘
+                   │  唯二受控单向跨界（生产→测试 = 0）    │
+                   ├─► ★ runner-prod (10.31.0.5):         │
+                   │     公网推生产 ACR + WG 仅放 :6443/:8605
+                   └─► ★ Apollo Portal (10.31.0.6):       │
+                         WG 仅放 :8605/:8615（管理 PRO）  │
 ```
 
-#### 1.1 隔离粒度速查表
+#### 1.1 组件重新分类与隔离粒度速查表
 
-按"部署实例数量"归纳全部 `setup-*` 组件，一目了然哪些是全局唯一、哪些按域切分、哪些按环境彻底独立：
+按“物理归属与隔离粒度”将全部组件划分为 **4 类**（自建与上云保持完全一致的拓扑结构）：
 
-| 隔离粒度 | 实例数 | 组件 | 说明 |
-|---|---|---|---|
-| **全局唯一** | 1 套 | `setup-dns` · `setup-infra-nginx` · `setup-gitlab` · `setup-nexus` · `setup-harbor` | 全公司研发资产与内网路由基座，非生产域与生产域共享同一套（位于全局共享层） |
-| **域级共用**（非生产 1 套 + 生产 1 套） | 2 套 | `setup-k3s` · `setup-otel-collector` · `setup-loki` · `setup-tempo` · `setup-prometheus` · `setup-grafana` · `setup-gitlab-runner` · `setup-apollo` · `setup-edge-nginx` | 非生产域内 4 环境共用一套，生产域独立一套（物理孤岛）。LGT 栈通过 `env` 标签做逻辑隔离，详见 `observability-env-isolation.md` |
-| **环境级彻底独立** | 5 套 | `setup-mysql` · `setup-redis` · `setup-mongodb` · `setup-rabbitmq` · `setup-consul` | Dev / SIT / FAT / UAT / Prod 各自独立实例，无任何数据交集 |
+| 分类 | 归属 | 实例数 | 组件 | 说明 |
+|---|---|---|---|---|
+| **① 非生产域独有** | 仅测试机房 / 非生产域 | 1 套（Runner 2 套） | `setup-infra-nginx (:80/:2222)` · `setup-gitlab` · `setup-nexus` · `Apollo Portal` · `setup-gitlab-runner (nonprod + prod)` | 生产域**不部署** `infra-nginx`、代码库、依赖私服或构建发布机；`runner-prod` 与 `Apollo Portal` 是唯二经生产 WG 单向连生产的跨界节点 |
+| **② 双域 1:1 对标底座** | 测试 1 套 + 生产 1 套 | 各 1 套 | 测试：`setup-dns (dnsmasq)` · `setup-harbor`<br>生产：阿里云 PrivateZone（或独立生产 DNS）· 阿里云 ACR（或独立生产 Harbor） | 两域各自闭环解析与拉取镜像，生产对测试零反向依赖 |
+| **③ 域级独立运行层** | 非生产 1 套 + 生产 1 套 | 2 套 | `setup-k3s` · `setup-otel-collector` · `setup-loki` · `setup-tempo` · `setup-prometheus` · `setup-grafana` · `setup-apollo (Config/Admin+DB)` · `setup-edge-nginx` · `setup-wireguard` | 非生产 4 环境共用一套（LGT 靠 `env` 标签隔离），生产物理孤岛独立一套（含生产运行层 `Apollo PRO :8605/:8615`） |
+| **④ 环境级彻底独立** | 5 环境各 1 套 | 5 套 | `setup-mysql` · `setup-redis` · `setup-mongodb` · `setup-rabbitmq` · `setup-consul` | Dev / SIT / FAT / UAT（非生产域）与 Prod（生产域）各自独立实例，无任何数据交集 |
 
 > 各 Skill 的部署次数、`--env` 参数契约详见 [附录 B](#附录-bsetup--skill-与组件映射表)。
 
-#### 1.2 infra-nginx 跨域反代职责（生产域无需独立 infra-nginx）
+#### 1.2 方案 B 隔离边界：测试域 `infra-nginx` 不接触生产域，双 WireGuard 物理分权
 
-全局共享层中的 infra-nginx 不仅反代非生产 UI 与 Apollo Portal，还**跨网段反代生产域的 Web UI**（如 `grafana-prod-ui.renew.com`、`prometheus-prod-ui.renew.com`、`alertmanager-prod-ui.renew.com`）以及生产 Apollo Config Service（`apollo-config-prod.renew.com`）。内网用户连入即可统一访问全部环境的管理入口与配置中心，无需在生产域内重复部署 Web 反代。
+非生产域的 `infra-nginx` **仅服务测试域内的研发资产（GitLab/Nexus/Harbor/DNS UI）与非生产域 UI（Apollo Portal、非生产 LGT/Consul/RabbitMQ UI、非生产业务域名内网直达）**，**绝不代理任何生产域服务或生产管理 UI**。
 
-因此 **生产域内部不部署 infra-nginx**：
+因此 **无论生产是上云还是自建机房，生产域内部都不部署 `infra-nginx`，测试域 `infra-nginx` 也不连生产网段**：
 
-- **公网业务流量**由 edge-nginx (prod) 在 DMZ 区承担（独立公网 IP / 独立证书 / 物理孤岛）
-- **生产 DNS 解析**由独立的生产 DNS 服务承担（公有云 PrivateZone 或自建 dnsmasq），仅需提供生产域内 Pod 直连基础设施所需的域名解析能力
-- **生产 Web UI 与 Apollo Config**由全局共享层 infra-nginx 跨网段反代
+- **公网业务流量**：由 `edge-nginx (prod)` 在生产 DMZ 承接（独立公网 IP / 独立证书 / 防火墙仅放行 `TCP 80/443` + 1 个 WireGuard 隐身 UDP 端口），按域名区分公开业务与渠道 IP 白名单
+- **生产内部解析**：由 **生产独立 DNS**（阿里云 PrivateZone，或自建生产独立 `dnsmasq`）承担，管理全部 13 条生产直连域名（`mysql-prod` / `mongodb-prod` / `rabbitmq-prod` / `grafana-prod` / `apollo-config-prod` 等）
+- **生产运维接入（方案 B）**：测试域与生产域全面采用 **双 WireGuard VPN（`setup-wireguard`）** 物理隔离。普通研发/测试仅持有非生产 WireGuard；运维连入 **生产 WireGuard VPN**（自动推送生产 DNS，阿里云为 `100.100.2.136`）后，通过 `域名:端口` 直连生产管理台（如 `rabbitmq-prod.renew.com:15672`、`grafana-prod.renew.com:3000`、`consul-prod.renew.com:8500`）与 `kubectl`
+- **唯二受控单向跨界节点（非生产域 → 生产域，再无第 3 个）**：
+  1. **`gitlab-runner (prod)`**（部署于非生产域，常驻生产 WireGuard，忽略生产 DNS 推送）：本地拉取 GitLab 与 Nexus，镜像直推生产镜像仓库（阿里云 ACR / 独立生产 Harbor）；生产侧防火墙**仅放行访问生产 `k3s-prod:6443` 与 `apollo-config-prod:8605`**
+  2. **全局 `Apollo Portal`**（部署于非生产域，统一单门户管理 DEV/SIT/FAT/UAT/PRO，宿主机常驻生产 WireGuard）：生产侧**仅放行访问生产 `apollo-config-prod:8605` 与 `apollo-admin-prod:8615`**；生产业务 Pod 启动时通过生产 DNS 直连生产运行层的 `apollo-config-prod:8605`，对非生产域零反向依赖
 
-> 上云后生产 UI 仍由内网 infra-nginx 跨域反代不变，跨域 VPN 故障期接受运维短期失能（业务可用性不受影响）；详见 [cloud-migration-reference.md §4.3](cloud-migration-reference.md#43-反代层保持内网-infra-nginx-跨域反代生产-ui不部署-prod-infra-nginx)。
+> 生产自治化与上云落地细节（PrivateZone / ACR / 双 WireGuard / 灾备 SOP）详见 [cloud-migration-reference.md](cloud-migration-reference.md)。
 
 ---
 
-### 2. 全局内网核心区 (Global Internal Zone)
+### 2. 测试域独有资产与双域对标底座
 
-负责企业级研发资产管理与内网路由调度。此区域的服务是**全局唯一**的，跨所有环境共享。
+测试机房内的研发资产与内网代理属于**非生产域独有**（生产域不部署）；而 `dnsmasq` 与 `Harbor` 则是测试域的基础底座，与生产域的 **阿里云 PrivateZone（或独立生产 DNS）** 和 **阿里云 ACR（或独立生产 Harbor）** 形成 **1:1 对标**。
 
-| **分类** | **服务组件** | **Skill** | **部署位置** | **核心职责** |
-|----------|-------------|-----------|-------------|-------------|
-| 网络基座 | dnsmasq | `setup-dns` | 全局独立节点 | 内部统一 DNS 解析中心，所有 `*.renew.com` 域名的权威来源 |
-| 网络基座 | infra-nginx | `setup-infra-nginx` | 内网独立节点 | 唯一内网入口，负责内部系统域名反代、跨环境路由分发及内网准入控制 |
-| 研发资产 | GitLab EE | `setup-gitlab` | 全局独立节点 | 统一代码托管 + CI/CD 管理平台 |
-| 研发资产 | Nexus OSS | `setup-nexus` | 全局独立节点 | Maven/NPM 依赖包私服，加速编译构建 |
-| 研发资产 | Harbor | `setup-harbor` | 全局独立节点 | 统一 Docker 容器镜像仓库 |
+| **分类** | **服务组件** | **Skill** | **归属与对标关系** | **核心职责** |
+|----------|-------------|-----------|-------------------|-------------|
+| 测试域独有（内网入口） | infra-nginx | `setup-infra-nginx` | **测试域独有**（生产不部署） | 测试域内部 Web UI 反代（`:80`）、GitLab SSH 透传（`:2222`）及非生产业务内网直达；**零生产规则** |
+| 测试域独有（研发资产） | GitLab EE | `setup-gitlab` | **测试域独有**（生产不部署） | 统一代码托管 + CI/CD 调度平台（`runner-prod` 在本地拉取代码） |
+| 测试域独有（研发资产） | Nexus OSS | `setup-nexus` | **测试域独有**（生产不部署） | Maven/NPM 依赖包私服，加速编译构建（`runner-prod` 在本地下载依赖） |
+| 双域 1:1 对标（DNS） | dnsmasq | `setup-dns` | **测试域底座 ↔ 对标生产 PrivateZone / 独立生产 DNS** | 测试域 `*.renew.com` 内部解析中心（`hosts.lan` 27 条精确 + 泛解析） |
+| 双域 1:1 对标（镜像库） | Harbor | `setup-harbor` | **测试域底座 ↔ 对标生产阿里云 ACR / 独立生产 Harbor** | 测试域 Docker 容器镜像仓库（生产 K3s 绝不反向拉取测试 Harbor） |
 
 ---
 
@@ -139,7 +133,8 @@
 | Tempo (链路) | `setup-tempo` | K3s **外部**独立服务器 (Docker Compose) | 通过 OTel Collector 注入 `deployment.environment` 属性 |
 | OTel Collector | `setup-otel-collector` | K3s **外部**独立服务器 (Docker Compose) | 统一遥测数据网关，为数据附加环境标签后分发 |
 | Grafana | `setup-grafana` | K3s **外部**独立服务器 (Docker Compose) | 统一可视化看板，通过标签过滤不同环境数据 |
-| GitLab Runner (non-prod) | `setup-gitlab-runner` | K3s **外部**独立节点 (Docker Compose) | 一站式部署 Runner 容器 + CI Job 执行环境（app.sh、kubeconfig、静态工具、基础镜像），配置 `tag: non-prod` |
+| GitLab Runner (non-prod) | `setup-gitlab-runner --env nonprod` | 非生产域独立节点 (Docker Compose) | 配置 `tag: non-prod`，本地拉取 GitLab / Nexus，镜像推测试 Harbor，发布至非生产 K3s |
+| GitLab Runner (prod) ★跨界② | `setup-gitlab-runner --env prod` | **同样部署于非生产域独立节点** (常驻生产 WG `10.31.0.5`) | 配置 `tag: prod`，本地拉取 GitLab / Nexus，镜像直推生产 ACR（或独立生产 Harbor），经生产 WG 仅放行 `:6443/:8605` 执行生产发布 |
 
 #### 3.2 环境级独立组件 (Environment-Specific Instances)
 
@@ -183,9 +178,10 @@ Apollo 配置中心采用 **一次到位合并部署** 策略：Portal、Apollo 
 
 | **组件** | **Skill** | **部署位置** | **职责** |
 |----------|-----------|-------------|---------|
-| edge-nginx (非生产) | `setup-edge-nginx --env nonprod` | 非生产域 DMZ 独立机房 | 拥有独立公网 IP，将 `{project}.{env}.web/api.renew.com` 路由至 K3s 非生产集群 |
+| edge-nginx (非生产) | `setup-edge-nginx --env nonprod` | 非生产域 DMZ（独立公网 IP） | 将 `{project}.{env}.web/api.renew.com` 路由至 K3s 非生产集群 |
+| WireGuard VPN (非生产) | `setup-wireguard --env nonprod` | 测试机房边缘节点（独立 UDP 端口） | 供研发/测试/运维接入测试机房内网（`10.21.0.0/24`），自动推送机房 `dnsmasq` 解析 `*.renew.com` |
 
-> **访问控制**：支持公开访问或 IP 白名单（按域名精确配置）。仅支持 HTTPS，HTTP 自动 301 重定向。
+> **访问控制**：edge-nginx 支持公开访问或 IP 白名单（按域名精确配置），仅支持 HTTPS（HTTP 自动 301 重定向）。普通研发/测试仅持有非生产 WireGuard 配置，物理隔离于生产 VPC。
 
 ---
 
@@ -193,19 +189,23 @@ Apollo 配置中心采用 **一次到位合并部署** 策略：Portal、Apollo 
 
 **适用环境**：`Prod` (生产)
 
-**核心策略**：真正的"物理孤岛"，与非生产环境**无任何硬件、网络或数据交集**。
+**核心策略**：真正的"物理孤岛"（无论是阿里云生产 VPC 还是独立自建生产机房，均严格采用同一套隔离布局），与非生产域**无任何反向依赖**。生产内部解析使用 **独立生产 DNS**（上云用阿里云 PrivateZone / 自建用独立生产 dnsmasq），业务镜像使用 **独立生产镜像仓库**（上云用阿里云 ACR / 自建用独立生产 Harbor），运维接入使用独立 **生产 WireGuard VPN**，不部署 `infra-nginx`。
 
 #### 4.1 生产独立基础设施
 
 | **组件** | **Skill** | **部署方式** | **关键要求** |
 |----------|-----------|-------------|-------------|
-| K3s 集群 (生产) | `setup-k3s` | 全新物理机 / 隔离 VPC | 纯净生产计算底座，只运行生产微服务代码 |
-| Loki (生产) | `setup-loki` | 生产专属独立服务器 | 确保存储与查询不受测试环境海量日志干扰 |
-| Prometheus (生产) | `setup-prometheus` | 生产专属独立服务器 | 专属生产监控指标采集 |
-| Tempo (生产) | `setup-tempo` | 生产专属独立服务器 | 专属生产链路追踪 |
-| OTel Collector (生产) | `setup-otel-collector` | 生产专属独立服务器 | 生产遥测数据网关 |
-| Grafana (生产) | `setup-grafana` | 生产专属独立服务器 | 生产专属监控看板 |
-| GitLab Runner (prod) | `setup-gitlab-runner` | 生产网段独立节点 | 一站式部署 Runner 容器 + CI Job 执行环境，配置 `tag: prod`，确保生产编译和发布仅在安全网络域内执行 |
+| 生产 DNS | 阿里云 PrivateZone / 独立生产 `setup-dns` | 绑定生产 VPC / 独立生产机房 | 接管生产域 13 条 `*.renew.com` 内网解析，彻底独立于测试域 `dnsmasq` |
+| 生产镜像仓库 | 阿里云 ACR / 独立生产 `setup-harbor` | 云托管 / 独立生产机房 | 生产 K3s 仅从生产镜像仓库拉取镜像，绝不反向拉取测试域 Harbor |
+| K3s 集群 (生产) | `setup-k3s --env prod` | 隔离生产独立节点 | 纯净生产计算底座（`10.32/10.33`），CoreDNS 转发 `.renew.com` 至生产 DNS（阿里云为 `100.100.2.136`） |
+| Loki (生产) | `setup-loki --env prod` | 生产专属独立服务器 | 单租户独立实例（`LOKI_AUTH_ENABLED=false`），安全组隔离 |
+| Prometheus (生产) | `setup-prometheus --env prod` | 生产专属独立服务器 | 专属生产监控指标采集；运维连生产 WireGuard 后通过 `prometheus-prod.renew.com:9090` 访问 |
+| Tempo (生产) | `setup-tempo --env prod` | 生产专属独立服务器 | 专属生产链路追踪 |
+| OTel Collector (生产) | `setup-otel-collector --env prod` | 生产专属独立服务器 | 生产遥测数据网关 |
+| Grafana (生产) | `setup-grafana --env prod` | 生产专属独立服务器 | 生产专属监控看板；运维连生产 WireGuard 后通过 `grafana-prod.renew.com:3000` 访问 |
+| WireGuard VPN (生产) | `setup-wireguard --env prod` | 生产边缘独立节点 | 隐身 UDP 入口（`10.31.0.0/24`），推送生产 DNS；公网彻底封死 `22` / 数据库 / K3s `:6443` |
+
+> **说明**：`GitLab Runner (prod)` 部署在**非生产域（测试机房）**而非生产域内（见 3.1 节），通过生产 WireGuard（固定 IP `10.31.0.5`，生产侧仅放行 `:6443` 与 `:8605`）单向发布生产，生产域内部无需部署代码/构建/发布机。
 
 #### 4.2 生产独立中间件（物理隔离）
 
@@ -270,7 +270,7 @@ Apollo 配置中心采用 **一次到位合并部署** 策略：Portal、Apollo 
 │  │    "SIT": "http://apollo-config-sit:8080",                         │   │
 │  │    "FAT": "http://apollo-config-fat:8080",                         │   │
 │  │    "UAT": "http://apollo-config-uat:8080",                         │   │
-│  │    "PRO": "http://apollo-config-prod.renew.com:8080"  ← 跨网段     │   │
+│  │    "PRO": "http://apollo-config-prod.renew.com:8605"  ← 经生产 WG    │   │
 │  │  }                                                                  │   │
 │  └──────────────────────────────┬──────────────────────────────────────┘   │
 │                                 │                                          │
@@ -283,7 +283,7 @@ Apollo 配置中心采用 **一次到位合并部署** 策略：Portal、Apollo 
 │  │    ApolloPortalDB            │  │    ApolloConfigDB_prod            │  │
 │  │    ApolloConfigDB_dev        │  │                                   │  │
 │  │    ApolloConfigDB_sit        │  │  ★ 完全独立物理实例               │  │
-│  │    ApolloConfigDB_fat        │  │  ★ 生产网段部署                   │  │
+│  │    ApolloConfigDB_fat        │  │  ★ 生产 VPC 部署                  │  │
 │  │    ApolloConfigDB_uat        │  │                                   │  │
 │  └──────────────────────────────┘  └───────────────────────────────────┘  │
 │                                                                             │
@@ -296,9 +296,9 @@ Apollo 配置中心采用 **一次到位合并部署** 策略：Portal、Apollo 
 │  │    FAT:  Config :8603 + Admin :8613 → ApolloConfigDB_fat            │   │
 │  │    UAT:  Config :8604 + Admin :8614 → ApolloConfigDB_uat            │   │
 │  │                                                                     │   │
-│  │  生产区（独立实例）:                                                 │   │
+│  │  生产区（独立实例，不经过测试机房 infra-nginx）:                      │   │
 │  │    PROD: Config :8605 + Admin :8615 → ApolloConfigDB_prod           │   │
-│  │          ★ 部署在生产网段，连接生产专用 MySQL                        │   │
+│  │          ★ 部署在生产 VPC，业务 Pod 经 PrivateZone 直连 :8605        │   │
 │  └─────────────────────────────────────────────────────────────────────┘   │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -307,13 +307,13 @@ Apollo 配置中心采用 **一次到位合并部署** 策略：Portal、Apollo 
 
 | 环境 | `apollo.meta` | 来源 |
 |------|---------------|------|
-| dev | `http://apollo-config-dev.renew.com` | infra-nginx 代理 |
-| sit | `http://apollo-config-sit.renew.com` | infra-nginx 代理 |
-| fat | `http://apollo-config-fat.renew.com` | infra-nginx 代理 |
-| uat | `http://apollo-config-uat.renew.com` | infra-nginx 代理 |
-| prod | `http://apollo-config-prod.renew.com` | 生产网段直连 |
+| dev | `http://apollo-config-dev.renew.com` | 测试机房 infra-nginx 代理 |
+| sit | `http://apollo-config-sit.renew.com` | 测试机房 infra-nginx 代理 |
+| fat | `http://apollo-config-fat.renew.com` | 测试机房 infra-nginx 代理 |
+| uat | `http://apollo-config-uat.renew.com` | 测试机房 infra-nginx 代理 |
+| prod | `http://apollo-config-prod.renew.com:8605` | 生产 PrivateZone 直连（Portal / Runner 经生产 WireGuard 同样直连 `:8605`） |
 
-> CI/CD 部署时 `app.sh` 自动注入 `-Dapollo.meta=http://apollo-config-${env}.renew.com`，无需手动配置。
+> CI/CD 部署时 `app.sh` 自动注入 `apollo.meta`（非生产走 infra-nginx `:80`，生产直连 `:8605`）。全局单门户 `apollo.renew.com` 宿主机常驻生产 WireGuard（生产侧仅放行 `:8605` 和 `:8615`），开启严格 RBAC 控制 PRO 环境变更权限。
 
 ### Apollo 环境命名约定
 
@@ -335,78 +335,80 @@ Apollo 配置中心采用 **一次到位合并部署** 策略：Portal、Apollo 
 
 | **域名层级** | **命名规范** | **示例** | **解析方式** | **适用组件** |
 |-------------|---------|---------|-------------|-------------|
-| ① 全局唯一 | `{service}.renew.com` | `gitlab.renew.com`、`nexus.renew.com`、`harbor.renew.com`、`dns.renew.com` | 泛解析 → infra-nginx | 仅一套，跨所有环境共享：DNS、infra-nginx、GitLab、Nexus、Harbor |
-| ② 域级直连数据端口 | `{service}-nonprod/prod.renew.com` | `otel-nonprod.renew.com`、`loki-nonprod.renew.com`、`prometheus-nonprod.renew.com`、`alertmanager-nonprod.renew.com` | **hosts.lan** 精确匹配 | Pod / 服务直连数据端口，非生产/生产各一套：OTel Collector、Loki、Tempo、Prometheus、Alertmanager |
-| ② 域级共用 UI | `{service}-nonprod/prod-ui.renew.com` | `grafana-nonprod-ui.renew.com`、`prometheus-nonprod-ui.renew.com`、`alertmanager-nonprod-ui.renew.com` | 泛解析 → infra-nginx | 浏览器访问的管理 UI，非生产/生产各一套：Grafana、Prometheus UI、Alertmanager |
-| ③ 非生产域独有 | `{service}.renew.com` | `apollo.renew.com` | 泛解析 → infra-nginx | 仅非生产域一套：Apollo Portal |
-| ④ 环境级直连 | `{service}-{env}.renew.com` | `mysql-dev.renew.com`、`consul-fat.renew.com`、`rabbitmq-uat.renew.com` | **hosts.lan** 精确匹配 | Pod 直连中间件服务端口：MySQL、Redis、MongoDB、RabbitMQ、Consul |
-| ④ 环境级 Web UI | `{service}-{env}-ui.renew.com` | `consul-dev-ui.renew.com`、`rabbitmq-uat-ui.renew.com` | 泛解析 → infra-nginx | 浏览器访问中间件管理 UI：Consul UI、RabbitMQ UI 等 |
-| ④ Apollo Config | `apollo-config-{env}.renew.com` | `apollo-config-fat.renew.com` | 泛解析 → infra-nginx | 每环境独立的 Apollo Config Service |
-| ④ 业务应用 | `{project}.{env}.{type}.renew.com` | `zoro.fat.web.renew.com`、`gateway.prod.api.renew.com` | edge-nginx / infra-nginx → K3s | K3s 中的微服务，`type` 为 `web` 或 `api` |
+| ① 全局唯一 | `{service}.renew.com` | `gitlab.renew.com`、`nexus.renew.com`、`harbor.renew.com`、`dns.renew.com` | 机房泛解析 → infra-nginx | 仅测试机房一套：DNS、infra-nginx、GitLab、Nexus、Harbor |
+| ② 域级直连（非生产） | `{service}-nonprod.renew.com` | `otel-nonprod.renew.com`、`loki-nonprod.renew.com`、`prometheus-nonprod.renew.com`、`alertmanager-nonprod.renew.com` | 机房 **hosts.lan** 精确匹配 | 非生产 Pod / 服务直连数据端口 |
+| ② 域级共用 UI（非生产） | `{service}-nonprod-ui.renew.com` | `grafana-nonprod-ui.renew.com`、`prometheus-nonprod-ui.renew.com`、`alertmanager-nonprod-ui.renew.com` | 机房泛解析 → infra-nginx | 非生产浏览器管理 UI |
+| ② 域级直连（生产） | `{service}-prod.renew.com` | `otel-prod.renew.com:4317`、`grafana-prod.renew.com:3000`、`prometheus-prod.renew.com:9090`、`alertmanager-prod.renew.com:9093` | **阿里云 PrivateZone** | 生产 VPC 内 Pod 直连数据端口 + 运维连生产 WireGuard 后带端口访问 UI（不经 infra-nginx） |
+| ③ 全局单门户 | `apollo.renew.com` | `apollo.renew.com` | 机房泛解析 → infra-nginx | 全局唯一 Apollo Portal（统一管理 DEV/SIT/FAT/UAT/PRO） |
+| ④ 环境级直连 | `{service}-{env}.renew.com` | `mysql-dev.renew.com:3306`、`rabbitmq-prod.renew.com:5672`、`mongodb-prod.renew.com:27017` | 非生产：**hosts.lan**<br>生产：**PrivateZone** | Pod 直连中间件数据端口；生产运维连生产 WireGuard 后通过 `rabbitmq-prod.renew.com:15672` / `consul-prod.renew.com:8500` 访问管理 UI |
+| ④ 环境级 Web UI（非生产） | `{service}-{env}-ui.renew.com` | `consul-dev-ui.renew.com`、`rabbitmq-fat-ui.renew.com` | 机房泛解析 → infra-nginx | 非生产 4 环境 Consul UI、RabbitMQ UI |
+| ④ Apollo Config | `apollo-config-{env}.renew.com` | 非生产：`apollo-config-fat.renew.com`<br>生产：`apollo-config-prod.renew.com:8605` | 非生产：infra-nginx<br>生产：**PrivateZone**（机房 hosts.lan 同步登记供 Portal/Runner 经生产 WG 直连） | 各环境 Apollo Config Service |
+| ④ 业务应用 | `{project}.{env}.{type}.renew.com` | `zoro.fat.web.renew.com`、`gateway.prod.api.renew.com` | 公网：`edge-nginx` → K3s<br>测试内网：`infra-nginx` → K3s nonprod | K3s 中的微服务，`type` 为 `web` 或 `api`（生产业务不走测试机房 infra-nginx） |
 
-> **速查口诀**：解析方式列标注 **hosts.lan** 的即需要写入 hosts.lan；其余均为泛解析 → infra-nginx 代理。
+> **速查口诀**：
+> - **测试机房**：Pod 直连数据端口写入 `dnsmasq` `hosts.lan`（共 27 条）；Web UI 域名走泛解析 → `infra-nginx` 反代。
+> - **生产 VPC（方案 B）**：不部署 `prod-infra-nginx`，也不用测试机房 `infra-nginx` 反代生产；全部 13 条生产域名统一登记在 **阿里云 PrivateZone**，Pod 直连数据端口，运维连 **生产 WireGuard VPN** 后通过 `域名:端口` 直连管理 UI。
 
-> **直连 vs Web UI 域名区分**（-ui 后缀普遍适用）：
->
-> 凡是有独立"数据端口"（Pod 直连）和"管理 UI"（浏览器访问）的服务，两者域名必须区分：
->
-> - **直连数据端口**：写入 hosts.lan 精确匹配，如 `consul-dev.renew.com:8500`、`otel-nonprod.renew.com:4317`
-> - **管理 Web UI**：加 `-ui` 后缀，泛解析 → infra-nginx 代理，如 `consul-dev-ui.renew.com`、`grafana-nonprod-ui.renew.com`
->
-> **-ui 后缀适用于所有层级**（环境级 ④ 和域级共用 ②）。Prometheus 同时有直连数据端口（`prometheus-nonprod.renew.com:9090`，hosts.lan）和 UI（`prometheus-nonprod-ui.renew.com`，代理）。
+### 全域私网网段与双 WireGuard 规划
+
+为确保测试机房、阿里云生产 VPC、双 WireGuard VPN、K3s 集群之间永不路由冲突，统一规划连续私网 CIDR：
+
+| 区域 | 用途 | 推荐网段 | 说明 |
+|---|---|---|---|
+| **自建测试机房** | 机房服务器内网 | `10.20.0.0/16` | 全局共享层 + NonProd 全部宿主机/VM |
+| | 测试 WireGuard 客户端池 | `10.21.0.0/24` | `setup-wireguard --env nonprod`，推送机房 `dnsmasq` DNS，仅通 `10.20.0.0/16` |
+| | 测试 K3s Pod / Service CIDR | `10.22.0.0/16` / `10.23.0.0/16` | 显式传入 `--cluster-cidr` / `--service-cidr` |
+| **阿里云生产 VPC** | 生产 VPC 内网 | `10.30.0.0/16` | 生产 K3s / 中间件 / LGT / Apollo prod / RDS |
+| | 生产 WireGuard 客户端池 | `10.31.0.0/24` | `setup-wireguard --env prod`，推送 PrivateZone `100.100.2.136`（`100.100.2.136/32` 纳入 `AllowedIPs`） |
+| | 生产 K3s Pod / Service CIDR | `10.32.0.0/16` / `10.33.0.0/16` | 与测试域完全错开 |
+| **跨界白名单节点** | `gitlab-runner (prod)` | 固定 WG IP `10.31.0.5` | 常驻连接生产 WireGuard（忽略生产 DNS 推送），生产侧防火墙仅放行 `k3s-prod:6443` + `apollo-config-prod:8605` |
+| | 全局 `Apollo Portal` 宿主机 | 固定 WG IP `10.31.0.6` | 常驻连接生产 WireGuard（忽略生产 DNS 推送），生产侧防火墙仅放行 `apollo-config-prod:8605` + `apollo-admin-prod:8615` |
 
 ### 多环境域名规划
 
-在多环境隔离架构中，所有服务的域名按上述规则进行规划：
+在多环境隔离架构中，测试机房 `hosts.lan` 与阿里云生产 `PrivateZone` 各自维护本域域名：
 
 ```
 # ================================================================
-# hosts.lan — 只写 Pod/微服务需要直接 TCP 连接的域名
-#
-# 不写入 hosts.lan 的域名（全部由泛解析 → infra-nginx 代理处理）：
-#   ① 全局唯一：gitlab / nexus / harbor / dns
-#   ② 域级共用 UI：grafana-nonprod-ui / prometheus-nonprod-ui / alertmanager-nonprod-ui 等
-#   ③ 非生产独有：apollo.renew.com
-#   ④ 环境级 Web UI：consul-{env}-ui / rabbitmq-{env}-ui 等
-#   ④ Apollo Config：apollo-config-{env}.renew.com
-#   业务应用：*.{env}.web/api.renew.com
+# 一、测试机房 dnsmasq hosts.lan（共 27 条）
+#     仅维护测试机房直连数据端口 + 跨界单向直连 apollo-config-prod
 # ================================================================
 
-# ============ ② 域级直连数据端口 ============
-# 规范：{service}-nonprod/prod.renew.com，Pod 直连数据端口
-# 非生产域（OTel/Loki/Tempo：OTLP 推送直连；Prometheus：指标推送/查询直连）
-192.168.x.x   otel-nonprod.renew.com        # Pod 直连 :4317/:4318 (OTLP)
-192.168.x.x   loki-nonprod.renew.com        # OTel Collector 推送 :3100
-192.168.x.x   tempo-nonprod.renew.com       # OTel Collector 推送 :14317 gRPC / :14318 HTTP，Grafana 查询 :3200
-192.168.x.x   prometheus-nonprod.renew.com  # 指标推送/Grafana 查询 :9090
-192.168.x.x   alertmanager-nonprod.renew.com # Prometheus alerting 推送 / Loki ruler 推送 :9093
-192.168.x.x   k3s-nonprod.renew.com         # edge-nginx/infra-nginx 转发目标 :8083
-# 生产域（独立物理隔离）
-10.0.x.x      otel-prod.renew.com
-10.0.x.x      loki-prod.renew.com
-10.0.x.x      tempo-prod.renew.com
-10.0.x.x      prometheus-prod.renew.com
-10.0.x.x      alertmanager-prod.renew.com   # Prometheus alerting 推送 / Loki ruler 推送 :9093
-10.0.x.x      k3s-prod.renew.com            # edge-nginx 转发目标 :8083
+# ④ 非生产环境级直连（5 服务 × 4 环境 = 20 条：dev / sit / fat / uat）
+10.20.x.x   mysql-{dev,sit,fat,uat}.renew.com         # :3306
+10.20.x.x   redis-{dev,sit,fat,uat}.renew.com         # :6379
+10.20.x.x   mongodb-{dev,sit,fat,uat}.renew.com       # :27017
+10.20.x.x   rabbitmq-{dev,sit,fat,uat}.renew.com      # :5672
+10.20.x.x   consul-{dev,sit,fat,uat}.renew.com        # :8500
 
-# ============ ④ 环境级直连服务 ============
-# 规范：{service}-{env}.renew.com → 直连数据端口 (写入 hosts.lan)
-#       {service}-{env}-ui.renew.com → Web UI (不写 hosts.lan，泛解析→代理)
-# env = dev|sit|fat|uat|prod
-# Dev 环境（示例，5 环境各写一套）
-192.168.x.x   mysql-dev.renew.com         # Pod 直连 :3306
-192.168.x.x   redis-dev.renew.com         # Pod 直连 :6379
-192.168.x.x   mongodb-dev.renew.com       # Pod 直连 :27017
-192.168.x.x   rabbitmq-dev.renew.com      # Pod 直连 :5672 (AMQP)
-192.168.x.x   consul-dev.renew.com        # Pod 直连 :8500 (API)
-# Web UI 域名不写 hosts.lan（泛解析 → infra-nginx）：
-# consul-dev-ui.renew.com, rabbitmq-dev-ui.renew.com 等
-# SIT / FAT / UAT 同理: mysql-sit, redis-fat, consul-uat ...
+# ② 非生产域级直连（6 条）
+10.20.x.x   otel-nonprod.renew.com                    # :4317 / :4318
+10.20.x.x   loki-nonprod.renew.com                    # :3100
+10.20.x.x   tempo-nonprod.renew.com                   # :14317 / :14318 / :3200
+10.20.x.x   prometheus-nonprod.renew.com              # :9090
+10.20.x.x   alertmanager-nonprod.renew.com            # :9093
+10.20.x.x   k3s-nonprod.renew.com                     # :8083
 
-# 生产环境（物理隔离，独立 IP 段）
-10.0.x.x      mysql-prod.renew.com
-10.0.x.x      redis-prod.renew.com
-# ... 其他同理
+# 跨界单向直连（1 条，仅 Apollo Portal 与 runner-prod 宿主机经生产 WG 路由可达）
+10.30.x.x   apollo-config-prod.renew.com              # :8605
+
+# ================================================================
+# 二、阿里云生产 PrivateZone（绑定生产 VPC，共 13 条，方案 B）
+#     全部解析至生产 VPC 内网 IP；运维连生产 WireGuard 后域名+端口直连 UI
+# ================================================================
+10.30.x.x   mysql-prod.renew.com                      # :3306（或 CNAME 至 RDS 内网域名）
+10.30.x.x   redis-prod.renew.com                      # :6379（或 CNAME 至 Tair 内网域名）
+10.30.x.x   mongodb-prod.renew.com                    # :27017
+10.30.x.x   rabbitmq-prod.renew.com                   # :5672 AMQP / :15672 UI / :15692 Metrics
+10.30.x.x   consul-prod.renew.com                     # :8500 API & UI
+10.30.x.x   otel-prod.renew.com                       # :4317 / :4318
+10.30.x.x   loki-prod.renew.com                       # :3100
+10.30.x.x   tempo-prod.renew.com                      # :14317 / :14318 / :3200
+10.30.x.x   prometheus-prod.renew.com                 # :9090 API & UI
+10.30.x.x   alertmanager-prod.renew.com               # :9093 API & UI
+10.30.x.x   grafana-prod.renew.com                    # :3000 生产看板 UI
+10.30.x.x   k3s-prod.renew.com                        # :6443 / :8083
+10.30.x.x   apollo-config-prod.renew.com              # :8605
 ```
 
 ### DNS 解析链路
@@ -580,11 +582,12 @@ hosts.lan 精确匹配 → 返回 Dev MySQL IP
 | Consul | 生产环境开启 ACL (`CONSUL_ACL_ENABLE=true`) |
 | RabbitMQ | 默认 guest 账户已禁用，必须配置自定义管理员 |
 | Apollo | 生产环境开启 Portal 访问认证，限制配置变更权限 |
-| Loki | 生产环境启用 `auth_enabled: true` 配置多租户认证 |
-| Grafana | 修改默认 admin 密码，生产建议 LDAP/OAuth 认证 |
-| Prometheus | 默认无认证，建议通过 Nginx 反代加 basic auth |
-| infra-nginx | 生产环境限制来源 IP（仅内网/VPN） |
-| edge-nginx | 配置 HTTPS + 限流 + 安全头 + IP 白名单；nonprod/prod 双实例各自独立证书 |
+| Loki | nonprod/prod 均单租户独立部署，保持 `auth_enabled: false`，通过 VPC 安全组仅对 OTel Collector 和 Grafana 放行 `:3100` |
+| Grafana | 修改默认 admin 密码，生产建议 LDAP/OAuth 认证；生产仅经生产 WireGuard 访问 `grafana-prod.renew.com:3000` |
+| Prometheus | 默认无认证，测试域经 `infra-nginx` 访问，生产域仅限生产 VPC 内网与生产 WireGuard 访问 `:9090` |
+| infra-nginx | 仅部署于测试机房内网，不反代任何生产服务；限制来源 IP 仅允许机房内网/测试 WireGuard 网段 |
+| edge-nginx | 配置 HTTPS + 限流 + 安全头 + 按域名公开/IP 白名单；nonprod/prod 双实例各自独立证书 |
+| WireGuard (`wg-easy`) | 公网安全组仅开 1 个高位隐身 UDP 端口 + `TCP 80/443`；彻底封死公网 `22`/数据库/K3s；管理台 `:51821` 锁死 `127.0.0.1`；双域独立网段与独立密钥 |
 
 ---
 
@@ -636,12 +639,12 @@ hosts.lan 精确匹配 → 返回 Dev MySQL IP
 
 | **类型** | **域名规范** | **示例** | **说明** |
 |---------|------------|---------|------|
-| HTTP 反代 — 全局唯一 | `{service}.renew.com` | `gitlab.renew.com` → GitLab 后端 | 仅一套的服务：GitLab、Nexus、Harbor、DNS Web UI |
-| HTTP 反代 — 域级共用 UI | `{service}-nonprod-ui.renew.com` / `{service}-prod-ui.renew.com` | `grafana-nonprod-ui.renew.com` → 非生产 Grafana | 非生产/生产各一套的 UI：Grafana、Prometheus UI、Alertmanager（注意 -ui 后缀） |
-| HTTP 反代 — 非生产域独有 | `{service}.renew.com` | `apollo.renew.com` → Apollo Portal | 仅非生产域一套：Apollo Portal |
-| HTTP 反代 — 环境级 Web UI | `{service}-{env}-ui.renew.com` | `consul-dev-ui.renew.com` → Dev Consul UI | 每环境独立的中间件管理 UI：Consul UI、RabbitMQ UI 等（-ui 后缀区别于直连域名） |
-| HTTP 反代 — Apollo Config | `apollo-config-{env}.renew.com` | `apollo-config-fat.renew.com` → FAT Config | 各环境 Apollo Config Service |
-| HTTP 反代 — 业务应用 | `*.{env}.web.renew.com` / `*.{env}.api.renew.com` | `*.fat.web.renew.com` → K3s Traefik | 业务流量转发到 K3s Ingress |
+| HTTP 反代 — 全局唯一 | `{service}.renew.com` | `gitlab.renew.com` → GitLab 后端 | 仅测试机房一套：GitLab、Nexus、Harbor、DNS Web UI |
+| HTTP 反代 — 非生产域级 UI | `{service}-nonprod-ui.renew.com` | `grafana-nonprod-ui.renew.com` → 非生产 Grafana | 非生产 LGT UI：Grafana、Prometheus UI、Alertmanager（生产 UI 不走 infra-nginx） |
+| HTTP 反代 — 全局单门户 | `apollo.renew.com` | `apollo.renew.com` → Apollo Portal | 全局统一门户（跨生产 WireGuard 挂载 PRO） |
+| HTTP 反代 — 非生产环境级 UI | `{service}-{env}-ui.renew.com` | `consul-dev-ui.renew.com` → Dev Consul UI | dev/sit/fat/uat 4 环境 Consul UI、RabbitMQ UI |
+| HTTP 反代 — 非生产 Apollo Config | `apollo-config-{env}.renew.com` | `apollo-config-fat.renew.com` → FAT Config | dev/sit/fat/uat Config Service（生产直连 `:8605`，不走 infra-nginx） |
+| HTTP 反代 — 非生产业务应用 | `*.{env}.web.renew.com` / `*.{env}.api.renew.com` | `*.fat.web.renew.com` → K3s nonprod Traefik | 非生产业务流量内网直达（生产业务走 `edge-nginx (prod)`） |
 | TCP 透传 | 按端口转发 | `:2222` → GitLab SSH，`:8082` → Nexus Docker | TCP 流量直接透传 |
 
 > **说明**：
@@ -791,7 +794,8 @@ hosts.lan 精确匹配 → 返回 Dev MySQL IP
 
 | **序号** | **部署内容** | **Skill** | **部署位置** | **核心动作** |
 |---------|-------------|-----------|-------------|-------------|
-| 3-12 | 部署非生产边缘网关 | `setup-edge-nginx --env nonprod` | 非生产域 DMZ 节点 (独立公网 IP) | 处理 dev/sit/fat/uat 公网流量，配置 IP 白名单访问控制 |
+| 3-12 | 部署非生产边缘网关 | `setup-edge-nginx --env nonprod` | 非生产域 DMZ 节点 (独立公网 IP) | 处理 dev/sit/fat/uat 公网流量，按域名配置公开/IP 白名单 |
+| 3-13 | 部署非生产 WireGuard VPN | `setup-wireguard --env nonprod` | 测试机房边缘节点 | 为研发/测试提供机房内网接入（`10.21.0.0/24`），自动推送 `dnsmasq` 解析 `*.renew.com` |
 
 ---
 
@@ -824,27 +828,28 @@ hosts.lan 精确匹配 → 返回 Dev MySQL IP
 | **序号** | **部署内容** | **Skill / 操作** | **核心动作** |
 |---------|-------------|-----------------|-------------|
 | 4-6 | 一次到位部署生产 Apollo 全套（MySQL + Config + Admin） | `setup-apollo --env prod` | 通过一个 Docker Compose 编排在生产网段一次性拉起 **3 个容器**：<br>① 生产 Apollo 专用 MySQL（初始化 `ApolloConfigDB_prod`）<br>② 生产 Config Service (:8605)<br>③ 生产 Admin Service (:8615)<br>与非生产 Apollo MySQL 完全物理隔离 |
-| 4-7 | Portal 跨网段挂载 | Portal 配置 | 在全局 Apollo Portal 中配置 `PRO` 环境的 Meta Server 路由，指向生产 Config Service 地址。Portal 可在内网统一管理生产配置，但**后端数据完全独立** |
+| 4-7 | Portal 跨生产 WireGuard 挂载 PRO | Portal 配置 | 在 Apollo Portal 宿主机配置生产 WireGuard 客户端（固定 IP `10.31.0.6`，生产侧仅放行 `:8605/:8615`），Portal `PRO` Meta Server 指向 `http://apollo-config-prod.renew.com:8605`，实现单门户统一管控且后端数据物理隔离 |
 
 **验证检查点**：
 
 - [ ] Apollo Portal 中 PRO 环境状态变为可用
-- [ ] 生产 Config Service 健康检查通过
+- [ ] 生产 Config Service 健康检查通过（生产 VPC 内与 Portal 宿主机 `curl http://apollo-config-prod.renew.com:8605/health` 均返回 UP）
 
-#### 4.3 生产独立底座建设
+#### 4.3 生产独立底座与 WireGuard 接入建设
 
 | **序号** | **部署内容** | **Skill** | **核心动作** |
 |---------|-------------|-----------|-------------|
-| 4-8 | 部署生产 K3s 集群 | `setup-k3s` | 在全新物理机或隔离 VPC 内拉起生产 K3s 集群，配置 CoreDNS 转发 `.renew.com` 到 dnsmasq，使生产 Pod 可通过 DNS 直连生产中间件 |
-| 4-9 | 部署生产 LGT 栈 | `setup-tempo --env prod` + `setup-loki --env prod` + `setup-prometheus --env prod` + `setup-grafana --env prod` + `setup-otel-collector --env prod` | 在完全独立的服务器上拉起生产专用监控系统 |
+| 4-8 | 部署生产 K3s 集群 | `setup-k3s --env prod` | 在隔离生产 VPC 内拉起生产 K3s 集群，配置 CoreDNS 转发 `.renew.com` 到阿里云 PrivateZone（`100.100.2.136`），容器镜像指向阿里云 ACR |
+| 4-9 | 部署生产 LGT 栈 | `setup-tempo --env prod` + `setup-loki --env prod` + `setup-prometheus --env prod` + `setup-grafana --env prod` + `setup-otel-collector --env prod` | 在生产 VPC 独立服务器拉起生产专用监控系统；PrivateZone 登记直连域名，运维经生产 WireGuard 带端口访问 |
+| 4-10 | 部署生产 WireGuard VPN | `setup-wireguard --env prod` | 在生产 VPC 边缘拉起 `wg-easy:14`（隐身 UDP 入口，`10.31.0.0/24`），推送 PrivateZone DNS `100.100.2.136`；验证通过后封死全 VPC 公网 `22` 端口 |
 
-> **并行说明**：4-8 和 4-9 无直接依赖，可并行部署。
+> **并行说明**：4-8、4-9、4-10 无直接依赖，可并行部署。
 
 #### 4.4 生产构建节点部署
 
 | **序号** | **部署内容** | **Skill** | **前置依赖** | **核心动作** |
 |---------|-------------|-----------|-------------|-------------|
-| 4-10 | 一站式部署生产 CI/CD 执行环境 | `setup-gitlab-runner` | 1-3 (GitLab), 1-5 (Harbor), 4-8 (生产 K3s) | 在生产网段内拉起专属 Runner + 执行环境，打上 `tag: prod`，确保生产编译和发布仅在安全网络域内执行 |
+| 4-11 | 一站式部署生产 CI/CD 执行环境 | `setup-gitlab-runner --env prod` | 1-3 (GitLab), 1-4 (Nexus), 4-8 (生产 K3s), 4-10 (生产 WireGuard) | 部署在测试机房独立节点（本地高速拉取 GitLab 与 Nexus），常驻连接生产 WireGuard（固定 IP `10.31.0.5`，忽略 DNS 推送，生产侧白名单**仅放行 `:6443` 与 `:8605`**）；镜像推送至阿里云 ACR，打上 `tag: prod` |
 
 ---
 
@@ -903,6 +908,7 @@ K3s Traefik Ingress 路由生效 → edge-nginx 透传 → 用户可访问
 | DNS | dnsmasq | latest | 53 / 5380 | 局域网域名解析 |
 | 内部入口 | infra-nginx | 1.27 | 80 / 2222 / 8082 | 内部 Web UI 统一入口 |
 | 接入层 | edge-nginx | 1.27 | 80 / 443 | 公网边缘网关（DMZ） |
+| 接入层 | WireGuard (`wg-easy`) | v14 | 高位 UDP（默认 51820）/ 127.0.0.1:51821 | 内网安全接入隧道（测试/生产双实例隔离） |
 | 数据存储 | MySQL | 8.4 LTS | 3306 | 业务主数据库 |
 | 数据存储 | Redis | 8.0 | 6379 | 缓存 / 分布式锁 / 会话 |
 | 数据存储 | MongoDB | 8.0 | 27017 | 文档数据库 |
@@ -967,16 +973,17 @@ K3s Traefik Ingress 路由生效 → edge-nginx 透传 → 用户可访问
 | `setup-grafana` | Grafana | — | ✅ (1套共用) | ✅ (1套) | 2 | `nonprod\|prod` |
 | `setup-gitlab-runner` | Runner + CI Job 执行环境 | — | ✅ (non-prod ×1) | ✅ (prod ×1) | 2 | `nonprod\|prod` |
 | `setup-edge-nginx` | edge-nginx | — | ✅ (非生产公网 ×1) | ✅ (生产公网 ×1) | 2 | `nonprod\|prod` |
+| `setup-wireguard` | WireGuard (`wg-easy`) | — | ✅ (测试机房 VPN ×1) | ✅ (生产 VPC VPN ×1) | 2 | `nonprod\|prod` |
 | `setup-cicd` | 业务接入指导（demo/integrate） | — | — | — | 0（仅引用） | 不接受（demo/integrate） |
 
-> **总计**：整套完整部署涉及约 **42 次** `setup-*` Skill 调用（Apollo 合并后从 48 次减少）。
+> **总计**：整套完整部署涉及约 **44 次** `setup-*` Skill 调用（含双域 WireGuard）。
 
 ### B.2 `--env` 参数标准契约
 
 | **类型** | **适用 Skill** | **取值** | **默认值** | **传错处理** |
 |---------|---------------|---------|-----------|-------------|
 | A. 环境级完全独立 | `setup-mysql` / `setup-redis` / `setup-mongodb` / `setup-rabbitmq` / `setup-consul` | `dev\|sit\|fat\|uat\|prod` | `dev` | 报错退出 |
-| B. 域级共用+生产独立 | `setup-k3s` / `setup-loki` / `setup-prometheus` / `setup-tempo` / `setup-otel-collector` / `setup-grafana` / `setup-gitlab-runner` / `setup-edge-nginx` | `nonprod\|prod` | `nonprod` | 报错退出 |
+| B. 域级共用+生产独立 | `setup-k3s` / `setup-loki` / `setup-prometheus` / `setup-tempo` / `setup-otel-collector` / `setup-grafana` / `setup-gitlab-runner` / `setup-edge-nginx` / `setup-wireguard` | `nonprod\|prod` | `nonprod` | 报错退出 |
 | C. 全局唯一 | `setup-dns` / `setup-infra-nginx` / `setup-gitlab` / `setup-nexus` / `setup-harbor` | 不接受 | — | 传入即报错 |
 | D. Apollo 特殊合并 | `setup-apollo` | `nonprod\|prod`（nonprod 内含 4 子环境） | `nonprod` | 报错退出 |
 | E. 业务接入指导 | `setup-cicd` | 不接受（action 为 `demo\|integrate`，非 `--env` 参数） | — | — |
@@ -987,6 +994,7 @@ K3s Traefik Ingress 路由生效 → edge-nginx 透传 → 用户可访问
 
 | **版本** | **日期** | **变更** |
 |---------|---------|---------|
+| 2.0.0 | 2026-12-14 | 落地「方案 B + 双 WireGuard VPN + 生产阿里云 VPC 自治孤岛」：(1) 测试机房 `infra-nginx` 彻底退出生产域，不再反代任何生产 UI/业务；生产全部 13 条内网域名由阿里云 PrivateZone 管理，运维连生产 WireGuard 后通过 `域名:端口` 直连管理 UI；(2) 新增 `setup-wireguard`（B 类，`--env nonprod\|prod`，基于 `wg-easy:14`），全面替代 OpenVPN，规划 `10.20~10.23`（测试）与 `10.30~10.33`（生产）互不重叠网段；(3) 明确唯二受控单向跨界节点：`gitlab-runner (prod)`（机房部署，仅放行 `:6443` + `:8605`，推阿里云 ACR）与全局单门户 `Apollo Portal`（仅放行 `:8605` + `:8615`），生产业务 Pod 经 PrivateZone 直连 `apollo-config-prod.renew.com:8605`，对测试机房零反向依赖 |
 | 1.9.0 | 2026-04-27 | ② 域级直连数据端口扩展 alertmanager：将 `alertmanager-{nonprod\|prod}.renew.com:9093` 纳入 hosts.lan 必备清单（5 服务 × 2 域 = 10 条 → 6 服务 × 2 域 = 12 条；hosts.lan 总条数 35 → 37）。原因：Prometheus alerting 与 Loki ruler 需通过域名跨节点推送告警到 Alertmanager，原 ② 域级直连仅含 otel/loki/tempo/prometheus/k3s 时该域名无解析路径 |
 | 1.8.0 | 2026-04-23 | 拆分第二部分 LGT 栈 env 标签隔离方案为独立文档 `observability-env-isolation.md`，蓝图章节重新编号（第二~六部分 → 第二~五部分） |
 | 1.7.0 | 2026-04-21 | 优化 OTel Agent 部署方式（6.3.1 节）：(1) Agent 由 `setup-gitlab-runner` 统一管理，存放在宿主机 `/opt/tech-stack/cicd/` 并通过 volumes 挂载到容器；(2) 不再要求基础镜像预置 Agent；(3) 优势：跨 JDK 8~21 版本通用、更新只需替换文件、无需维护多个基础镜像 |

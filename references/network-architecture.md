@@ -11,55 +11,82 @@
 
 | 层级 | 命名规范 | 示例 | 解析方式 | 适用组件 |
 |------|---------|------|---------|---------|
-| ① 全局唯一 | `{service}.renew.com` | `gitlab.renew.com` / `harbor.renew.com` / `dns.renew.com` | 泛解析 → infra-nginx | DNS Web UI / GitLab / Nexus / Harbor |
-| ② 域级直连数据端口 | `{service}-{nonprod\|prod}.renew.com` | `otel-nonprod.renew.com:4317` / `prometheus-prod.renew.com:9090` | **hosts.lan** 精确匹配 | OTel Collector / Loki / Tempo / Prometheus / Alertmanager / K3s（Pod 直连） |
-| ② 域级共用 UI | `{service}-{nonprod\|prod}-ui.renew.com` | `grafana-nonprod-ui.renew.com` | 泛解析 → infra-nginx | Grafana / Prometheus UI / Alertmanager UI |
-| ③ 非生产独有 | `{service}.renew.com`（仅非生产域） | `apollo.renew.com` | 泛解析 → infra-nginx | Apollo Portal |
-| ④ 环境级直连 | `{service}-{env}.renew.com` | `mysql-dev.renew.com:3306` | **hosts.lan** 精确匹配 | MySQL / Redis / MongoDB / RabbitMQ / Consul |
-| ④ 环境级 Web UI | `{service}-{env}-ui.renew.com` | `consul-dev-ui.renew.com` | 泛解析 → infra-nginx | Consul UI / RabbitMQ UI |
-| ④ Apollo Config | `apollo-config-{env}.renew.com` | `apollo-config-fat.renew.com` | 泛解析 → infra-nginx | 各环境 Apollo Config Service（含 prod 跨网段） |
-| ④ 业务应用 | `{project}.{env}.{web\|api}.renew.com` | `zoro.fat.web.renew.com` | edge-nginx (DMZ) / infra-nginx → K3s Traefik :8083 | K3s 业务前端 / Gateway / 微服务 |
+| ① 全局唯一 | `{service}.renew.com` | `gitlab.renew.com` / `harbor.renew.com` / `dns.renew.com` | 机房泛解析 → infra-nginx | DNS Web UI / GitLab / Nexus / Harbor |
+| ② 域级直连（非生产） | `{service}-nonprod.renew.com` | `otel-nonprod.renew.com:4317` / `prometheus-nonprod.renew.com:9090` | 机房 **hosts.lan** 精确匹配 | 非生产 OTel / Loki / Tempo / Prometheus / Alertmanager / K3s |
+| ② 域级共用 UI（非生产） | `{service}-nonprod-ui.renew.com` | `grafana-nonprod-ui.renew.com` | 机房泛解析 → infra-nginx | 非生产 Grafana / Prometheus UI / Alertmanager UI |
+| ② 域级直连（生产，方案 B） | `{service}-prod.renew.com` | `otel-prod.renew.com:4317` / `grafana-prod.renew.com:3000` / `prometheus-prod.renew.com:9090` | **阿里云 PrivateZone** | 生产全部域级数据端口与运维 UI（连生产 WireGuard 后 `域名:端口` 访问，不经 infra-nginx） |
+| ③ 全局单门户 | `apollo.renew.com` | `apollo.renew.com` | 机房泛解析 → infra-nginx | 全局唯一 Apollo Portal（跨生产 WG 挂载 PRO） |
+| ④ 环境级直连 | `{service}-{env}.renew.com` | `mysql-dev.renew.com:3306` / `rabbitmq-prod.renew.com:5672` | 非生产：**hosts.lan**<br>生产：**PrivateZone** | MySQL / Redis / MongoDB / RabbitMQ / Consul（生产 UI 直连 `rabbitmq-prod.renew.com:15672` / `consul-prod.renew.com:8500`） |
+| ④ 环境级 Web UI（非生产） | `{service}-{env}-ui.renew.com` | `consul-dev-ui.renew.com` / `rabbitmq-fat-ui.renew.com` | 机房泛解析 → infra-nginx | 非生产 4 环境 Consul UI / RabbitMQ UI |
+| ④ Apollo Config | `apollo-config-{env}.renew.com` | 非生产：`apollo-config-fat.renew.com`<br>生产：`apollo-config-prod.renew.com:8605` | 非生产：infra-nginx<br>生产：**PrivateZone**（机房 hosts.lan 同步登记供 Portal/Runner 经生产 WG 直连） | 各环境 Apollo Config Service |
+| ④ 业务应用 | `{project}.{env}.{web\|api}.renew.com` | `zoro.fat.web.renew.com` | 公网：edge-nginx → K3s<br>测试内网：infra-nginx → K3s nonprod | K3s 业务前端 / Gateway / 微服务 |
 
 ### 速查规则
 
-| 区分维度 | 直连数据端口 | 管理 Web UI |
+| 区分维度 | 测试机房（dnsmasq + infra-nginx） | 生产 VPC（方案 B：PrivateZone + 生产 WireGuard） |
 |---------|------------|------------|
-| 域名形态 | `{service}[-env].renew.com` | 加 `-ui` 后缀：`{service}[-env]-ui.renew.com` |
-| 是否写 hosts.lan | **是**，精确匹配 | 否，由泛解析 → infra-nginx 兜底 |
-| 访问端口 | **必须带端口**（如 `mysql-dev.renew.com:3306`） | 不带端口（如 `http://consul-dev-ui.renew.com`） |
-| 适用层级 | ② 域级 + ④ 环境级 | ② 域级 + ④ 环境级 |
-
-> Prometheus 同时拥有直连域名（`prometheus-nonprod.renew.com:9090`，hosts.lan）和 UI 域名（`prometheus-nonprod-ui.renew.com`，反代）。
+| 数据端口直连 | 写入 `hosts.lan`（共 27 条），必须带端口 | 写入 **阿里云 PrivateZone**（共 13 条），必须带端口 |
+| 管理 Web UI | 加 `-ui` 后缀，走泛解析 → `infra-nginx`（免端口） | **不经 `infra-nginx`**；连生产 WireGuard 后通过 PrivateZone 域名 **带端口直连**（如 `:3000` / `:15672` / `:8500` / `:9090`） |
 
 ---
 
-## hosts.lan 必备 37 条
+## DNS 解析清单（机房 hosts.lan 27 条 + 生产 PrivateZone 13 条）
 
 ```
-# ④ 环境级直连 — 5 服务 × 5 环境 = 25 条
-mysql-{dev,sit,fat,uat,prod}.renew.com         → 各环境 MySQL IP
-redis-{dev,sit,fat,uat,prod}.renew.com         → 各环境 Redis IP
-mongodb-{dev,sit,fat,uat,prod}.renew.com       → 各环境 MongoDB IP
-rabbitmq-{dev,sit,fat,uat,prod}.renew.com      → 各环境 RabbitMQ IP（AMQP 直连）
-consul-{dev,sit,fat,uat,prod}.renew.com        → 各环境 Consul IP（API 直连）
+# ========== 一、测试机房 dnsmasq hosts.lan（27 条）==========
+# ④ 非生产环境级直连 — 5 服务 × 4 环境 = 20 条
+mysql-{dev,sit,fat,uat}.renew.com              → 各环境 MySQL IP (:3306)
+redis-{dev,sit,fat,uat}.renew.com              → 各环境 Redis IP (:6379)
+mongodb-{dev,sit,fat,uat}.renew.com            → 各环境 MongoDB IP (:27017)
+rabbitmq-{dev,sit,fat,uat}.renew.com           → 各环境 RabbitMQ IP (:5672)
+consul-{dev,sit,fat,uat}.renew.com             → 各环境 Consul IP (:8500)
 
-# ② 域级直连 — 6 服务 × 2 域 = 12 条
-otel-{nonprod,prod}.renew.com                  → 各域 OTel Collector IP（OTLP 推送 :4317/:4318）
-loki-{nonprod,prod}.renew.com                  → 各域 Loki IP（OTLP HTTP 推送 :3100/otlp）
-tempo-{nonprod,prod}.renew.com                 → 各域 Tempo IP（OTLP gRPC 推送 :14317 / Grafana 查询 :3200）
-prometheus-{nonprod,prod}.renew.com            → 各域 Prometheus IP（指标推送 / Grafana 查询 :9090）
-alertmanager-{nonprod,prod}.renew.com          → 各域 Alertmanager IP（Loki ruler / Prometheus alerting 推送 :9093）
-k3s-{nonprod,prod}.renew.com                   → 各域 K3s 集群节点 IP（edge-nginx / infra-nginx 转发目标 :8083）
+# ② 非生产域级直连 — 6 条
+otel-nonprod.renew.com                         → 非生产 OTel Collector IP (:4317/:4318)
+loki-nonprod.renew.com                         → 非生产 Loki IP (:3100)
+tempo-nonprod.renew.com                        → 非生产 Tempo IP (:14317/:14318/:3200)
+prometheus-nonprod.renew.com                   → 非生产 Prometheus IP (:9090)
+alertmanager-nonprod.renew.com                 → 非生产 Alertmanager IP (:9093)
+k3s-nonprod.renew.com                          → 非生产 K3s 节点 IP (:8083)
+
+# 跨界单向直连 — 1 条（供 Apollo Portal 与 runner-prod 经生产 WireGuard 直连）
+apollo-config-prod.renew.com                   → 生产 Apollo Config VPC 内网 IP (:8605)
+
+# ========== 二、阿里云生产 PrivateZone（绑定生产 VPC，13 条）==========
+mysql-prod.renew.com                           → 生产 MySQL/RDS (:3306)
+redis-prod.renew.com                           → 生产 Redis/Tair (:6379)
+mongodb-prod.renew.com                         → 生产 MongoDB (:27017)
+rabbitmq-prod.renew.com                        → 生产 RabbitMQ (:5672 AMQP / :15672 UI / :15692 Metrics)
+consul-prod.renew.com                          → 生产 Consul (:8500 API & UI)
+otel-prod.renew.com                            → 生产 OTel Collector (:4317/:4318)
+loki-prod.renew.com                            → 生产 Loki (:3100)
+tempo-prod.renew.com                           → 生产 Tempo (:14317/:14318/:3200)
+prometheus-prod.renew.com                      → 生产 Prometheus (:9090 API & UI)
+alertmanager-prod.renew.com                    → 生产 Alertmanager (:9093 API & UI)
+grafana-prod.renew.com                         → 生产 Grafana (:3000 UI)
+k3s-prod.renew.com                             → 生产 K3s 节点 (:6443/:8083)
+apollo-config-prod.renew.com                   → 生产 Apollo Config (:8605)
 ```
 
-**不写入 hosts.lan 的域名**（全部由泛解析 → infra-nginx 处理）：
+**测试机房不写入 hosts.lan 的域名**（全部由泛解析 → `infra-nginx` 处理）：
 
 - ① 全局唯一：gitlab / nexus / harbor / dns
-- ② 域级共用 UI：grafana-{nonprod,prod}-ui / prometheus-{nonprod,prod}-ui / alertmanager-{nonprod,prod}-ui
-- ③ 非生产独有：apollo
-- ④ 环境级 Web UI：consul-{env}-ui / rabbitmq-{env}-ui
-- ④ Apollo Config：apollo-config-{env}
-- ④ 业务应用：*.{env}.web/api
+- ② 非生产域级 UI：grafana-nonprod-ui / prometheus-nonprod-ui / alertmanager-nonprod-ui
+- ③ 全局单门户：apollo
+- ④ 非生产环境级 UI：consul-{dev,sit,fat,uat}-ui / rabbitmq-{dev,sit,fat,uat}-ui
+- ④ 非生产 Apollo Config：apollo-config-{dev,sit,fat,uat}
+- ④ 非生产业务应用：*.{dev,sit,fat,uat}.web/api
+
+## 双 WireGuard VPN 与网段规划
+
+| 区域 | 主机网段 | WireGuard 地址池 | K3s Pod / Service CIDR | 推送 DNS |
+|---|---|---|---|---|
+| **自建测试机房** | `10.20.0.0/16` | `10.21.0.0/24`（`setup-wireguard --env nonprod`） | `10.22.0.0/16` / `10.23.0.0/16` | 机房 `dnsmasq` IP |
+| **阿里云生产 VPC** | `10.30.0.0/16` | `10.31.0.0/24`（`setup-wireguard --env prod`） | `10.32.0.0/16` / `10.33.0.0/16` | 阿里云 PrivateZone `100.100.2.136` |
+
+- **唯二跨界客户端**（部署于测试机房、常驻连接生产 WireGuard，**客户端不配置 `DNS =` 项**以保留机房 `dnsmasq` 解析）：
+  - `gitlab-runner (prod)`（固定 IP `10.31.0.5`）：生产侧白名单**仅放行 `k3s-prod:6443` + `apollo-config-prod:8605`**
+  - 全局 `Apollo Portal` 宿主机（固定 IP `10.31.0.6`）：生产侧白名单**仅放行 `apollo-config-prod:8605` + `apollo-admin-prod:8615`**
 
 ---
 
@@ -67,7 +94,7 @@ k3s-{nonprod,prod}.renew.com                   → 各域 K3s 集群节点 IP（
 
 dnsmasq 采用两层解析机制简化域名管理：
 
-- **区一：精确匹配**（hosts.lan）— 写入直连数据端口的 IP 映射，对应"必备 37 条"
+- **区一：精确匹配**（hosts.lan）— 写入测试机房直连数据端口与跨界 Apollo 的 IP 映射，合计 **27 条**（生产域 13 条归生产独立 DNS / PrivateZone 管理）
 - **区二：泛解析兜底**（dnsmasq.conf `address=/.renew.com/${INFRA_NGINX_IP}`）— 兜底所有未精确指定的 `*.renew.com`，全部转发给 infra-nginx 反代
 
 > **设计好处**：新增内部 Web UI 只需在 infra-nginx 加 server block，无需修改 DNS 配置；泛解析与精确匹配互不冲突。
@@ -149,23 +176,39 @@ Pod 直连 mysql-fat.renew.com:3306（不再经过 DNS）
 └────────────────────────────────────────────────────────────────────┘
 ```
 
-### 内网流量（infra-nginx 入口）— 双 K3s 分流
+### 测试机房内网流量（infra-nginx 入口，不含生产）
 
 ```
 ┌────────────────────────────────────────────────────────────────────┐
-│  内网开发者 / 运维                                                   │
+│  内网开发者 / 测试（连测试机房 WireGuard VPN 10.21.0.0/24）         │
 │      │                                                              │
 │      ▼                                                              │
 │  dnsmasq 泛解析 → infra-nginx :80                                    │
 │      │                                                              │
-│      ├─ {service}.renew.com → 全局服务（GitLab/Nexus/Harbor）         │
-│      ├─ {service}-{nonprod\|prod}-ui → 域级 UI（Grafana/Prom UI）     │
-│      ├─ apollo.renew.com → Apollo Portal                            │
-│      ├─ apollo-config-{env}.renew.com → 各环境 Apollo Config         │
-│      ├─ {service}-{env}-ui → 环境级 UI（Consul UI / RabbitMQ UI）     │
-│      └─ *.{env}.{web\|api} 业务域名内网直达：                          │
-│            ├─ *.{dev,sit,fat,uat} → k3s-nonprod.renew.com:8083       │
-│            └─ *.prod              → k3s-prod.renew.com:8083          │
+│      ├─ {service}.renew.com → 全局服务（GitLab/Nexus/Harbor/DNS）     │
+│      ├─ {service}-nonprod-ui → 非生产域 UI（Grafana/Prom/Alert UI）   │
+│      ├─ apollo.renew.com → 全局单门户 Apollo Portal                  │
+│      ├─ apollo-config-{dev,sit,fat,uat}.renew.com → 非生产 Config   │
+│      ├─ {service}-{dev,sit,fat,uat}-ui → 非生产 Consul/RabbitMQ UI  │
+│      └─ *.{dev,sit,fat,uat}.{web|api} → k3s-nonprod.renew.com:8083  │
+└────────────────────────────────────────────────────────────────────┘
+```
+
+### 生产内网运维流量（方案 B：生产 WireGuard + PrivateZone，不经 infra-nginx）
+
+```
+┌────────────────────────────────────────────────────────────────────┐
+│  生产运维（连生产 WireGuard VPN 10.31.0.0/24）                       │
+│      │  自动推送阿里云 PrivateZone (100.100.2.136)                   │
+│      ▼                                                              │
+│  PrivateZone 精确解析 → 生产 VPC 内网直连（带端口）                   │
+│      ├─ grafana-prod.renew.com:3000        （生产监控看板）          │
+│      ├─ prometheus-prod.renew.com:9090     （生产指标查询）          │
+│      ├─ alertmanager-prod.renew.com:9093   （生产告警管理）          │
+│      ├─ rabbitmq-prod.renew.com:15672      （生产 RabbitMQ UI）      │
+│      ├─ consul-prod.renew.com:8500         （生产 Consul UI）        │
+│      ├─ mongodb-prod.renew.com:27017       （客户端直连）            │
+│      └─ k3s-prod.renew.com:6443            （本地 kubectl 管理）     │
 └────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -220,7 +263,7 @@ docker push nexus.renew.com:8082/myimage
 | sit | nonprod | `mysql-sit.renew.com` | `otel-nonprod.renew.com:4317` | `apollo-config-sit.renew.com` |
 | fat | nonprod | `mysql-fat.renew.com` | `otel-nonprod.renew.com:4317` | `apollo-config-fat.renew.com` |
 | uat | nonprod | `mysql-uat.renew.com` | `otel-nonprod.renew.com:4317` | `apollo-config-uat.renew.com` |
-| prod | prod | `mysql-prod.renew.com` | `otel-prod.renew.com:4317` | `apollo-config-prod.renew.com` |
+| prod | prod | `mysql-prod.renew.com`（PrivateZone） | `otel-prod.renew.com:4317` | `apollo-config-prod.renew.com:8605` |
 
 > env→domainEnv 映射规则：dev/sit/fat/uat → nonprod；prod → prod。由 app.sh 在 Pod 部署时按 `${env}` 值自动转换。
 
@@ -250,8 +293,8 @@ docker push nexus.renew.com:8082/myimage
 | 公网用户访问 nonprod 业务 | edge-nginx (nonprod) :443 | edge-nginx → k3s-nonprod.renew.com:8083 → Traefik Ingress → Pod |
 | 公网用户访问 prod 业务 | edge-nginx (prod) :443 | edge-nginx → k3s-prod.renew.com:8083 → Traefik Ingress → Pod |
 | 内网用户访问 nonprod 业务 | infra-nginx :80 | infra-nginx → k3s-nonprod.renew.com:8083 → Traefik → Pod |
-| 内网用户访问 prod 业务 | infra-nginx :80 | infra-nginx → k3s-prod.renew.com:8083 → Traefik → Pod |
-| 浏览器访问内部 UI | infra-nginx :80 | 按 server_name 反代到对应服务（GitLab/Grafana/Apollo 等） |
+| 运维访问生产管理 UI（方案 B） | 生产 WireGuard + PrivateZone | `grafana-prod.renew.com:3000` / `rabbitmq-prod.renew.com:15672` / `consul-prod.renew.com:8500` 直连 |
+| 浏览器访问测试机房内部 UI | infra-nginx :80 | 按 server_name 反代到对应全局与非生产服务（GitLab/Apollo/Grafana-nonprod 等） |
 | Pod 访问中间件 | 直连，不经过 Nginx | CoreDNS → dnsmasq → hosts.lan → 直连数据端口 |
 | Pod 访问 OTel Collector | 直连 | CoreDNS → dnsmasq → otel-{nonprod\|prod}.renew.com:4317 |
 | Loki ruler 推送告警 | 直连 | DNS 解析 → alertmanager-{nonprod\|prod}.renew.com:9093 |

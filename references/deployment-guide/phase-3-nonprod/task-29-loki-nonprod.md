@@ -14,7 +14,7 @@
 - B 类域级共用
 - 原生 OTLP 接收（`/otlp` endpoint），通过 `otlp_config.resource_attributes` 自动索引 `deployment.environment` → `deployment_environment` 标签实现 4 环境逻辑隔离
 - ruler 推送告警到 `alertmanager-nonprod.renew.com:9093`（task-30 提供）
-- nonprod 默认 `auth_enabled: false`（生产 task-43 强制 true）
+- nonprod 与 prod 均采用单租户独立实例，`LOKI_AUTH_ENABLED=false`（通过 VPC/内网安全组隔离访问）
 
 ## 关键配置
 

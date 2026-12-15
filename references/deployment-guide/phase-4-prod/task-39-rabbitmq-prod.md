@@ -6,9 +6,9 @@
 
 | 条件 | 说明 |
 |------|------|
-| 前置 task | task-01（DNS）+ task-02（infra-nginx） |
+| 前置 task | 生产独立 DNS（PrivateZone / 独立生产 DNS）+ 生产 WireGuard |
 | 端口 | :5672（AMQP）/ :15672（管理 UI）/ :15692（Prometheus 内置插件） |
-| 反代规则 | infra-nginx 已预配置 `rabbitmq-prod-ui.renew.com` |
+| 管理 UI 入口 | 方案 B 不经 `infra-nginx`，运维连生产 WireGuard 后直连 `http://rabbitmq-prod.renew.com:15672` |
 
 ## 架构约束
 
@@ -35,7 +35,7 @@
 
 ## 验证标准
 
-- [ ] `http://rabbitmq-prod-ui.renew.com` 管理 UI 可登录
+- [ ] 连接生产 WireGuard 后 `http://rabbitmq-prod.renew.com:15672` 管理 UI 可登录
 - [ ] AMQP 直连：`rabbitmq-prod.renew.com:5672` 端口可达
 - [ ] `curl http://rabbitmq-prod.renew.com:15692/metrics` 返回 rabbitmq_prometheus 指标
 
@@ -51,8 +51,7 @@
 
 ## 注意事项
 
-- AMQP 域名走 hosts.lan，UI 域名走泛解析→infra-nginx
-- infra-nginx `41-rabbitmq-ui.conf` 需 `RABBITMQ_PROD_HOST` 变量
+- 生产域不部署 `infra-nginx`，`rabbitmq-prod.renew.com` 统一登记在生产独立 DNS（PrivateZone / 独立生产 DNS），安全组仅放行生产 VPC 内网与生产 WireGuard 网段（`10.31.0.0/24`）
 
 ## 后续步骤
 

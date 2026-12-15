@@ -85,11 +85,11 @@ ssh -i ${SSH_KEY_PATH} -o StrictHostKeyChecking=no -p ${SSH_PORT:-22} ${SSH_USER
 | 配置项 | dev | sit | fat | uat | prod |
 |--------|-----|-----|-----|-----|------|
 | 直连域名 | consul-dev.renew.com | consul-sit.renew.com | consul-fat.renew.com | consul-uat.renew.com | consul-prod.renew.com |
-| Web UI 域名 | consul-dev-ui.renew.com | consul-sit-ui.renew.com | consul-fat-ui.renew.com | consul-uat-ui.renew.com | consul-prod-ui.renew.com |
-| Web UI 入口 | infra-nginx 代理 | infra-nginx 代理 | infra-nginx 代理 | infra-nginx 代理 | infra-nginx 代理 |
+| Web UI 域名 | consul-dev-ui.renew.com | consul-sit-ui.renew.com | consul-fat-ui.renew.com | consul-uat-ui.renew.com | consul-prod.renew.com:8500 |
+| Web UI 入口 | 测试域 infra-nginx | 测试域 infra-nginx | 测试域 infra-nginx | 测试域 infra-nginx | 生产 WireGuard 直连（方案 B） |
 | ACL | 关闭 | 关闭 | 关闭 | 关闭 | **必须开启** |
 
-> 直连域名已写入 hosts.lan，访问时必须带端口：`consul-{env}.renew.com:8500`。Web UI 域名由泛解析→infra-nginx 代理，不写入 hosts.lan。
+> 非生产直连域名写入机房 `hosts.lan`，Web UI 由泛解析→`infra-nginx` 代理；生产域名由生产独立 DNS（阿里云 PrivateZone / 独立生产 DNS）管理，运维连生产 WireGuard 后通过 `http://consul-prod.renew.com:8500` 直连。
 
 ## Spring Boot 接入
 

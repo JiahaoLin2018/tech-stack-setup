@@ -112,20 +112,20 @@ ssh -i ${SSH_KEY_PATH} -o StrictHostKeyChecking=no -p ${SSH_PORT:-22} ${SSH_USER
 | Admin Service 端口 | 8611 | 8612 | 8613 | 8614 | 8615 |
 | 数据库 Schema | ApolloConfigDB_dev | ApolloConfigDB_sit | ApolloConfigDB_fat | ApolloConfigDB_uat | ApolloConfigDB_prod |
 | Apollo 内置环境名 | DEV | SIT | FAT | UAT | **PRO** |
-| Meta Server 域名 | apollo-config-dev.renew.com | apollo-config-sit.renew.com | apollo-config-fat.renew.com | apollo-config-uat.renew.com | apollo-config-prod.renew.com |
+| Meta Server 域名 | apollo-config-dev.renew.com | apollo-config-sit.renew.com | apollo-config-fat.renew.com | apollo-config-uat.renew.com | apollo-config-prod.renew.com:8605 |
 | 部署阶段 | nonprod（阶段二） | nonprod（阶段二） | nonprod（阶段二） | nonprod（阶段二） | prod（阶段四） |
 
 ## Spring Boot 接入
 
 | 环境 | `apollo.meta` | 说明 |
 |------|---------------|------|
-| dev | `http://apollo-config-dev.renew.com` | infra-nginx 代理 :80 → :8601 |
-| sit | `http://apollo-config-sit.renew.com` | infra-nginx 代理 :80 → :8602 |
-| fat | `http://apollo-config-fat.renew.com` | infra-nginx 代理 :80 → :8603 |
-| uat | `http://apollo-config-uat.renew.com` | infra-nginx 代理 :80 → :8604 |
-| prod | `http://apollo-config-prod.renew.com` | infra-nginx 代理 :80 → :8605 |
+| dev | `http://apollo-config-dev.renew.com` | 测试域 infra-nginx 代理 :80 → :8601 |
+| sit | `http://apollo-config-sit.renew.com` | 测试域 infra-nginx 代理 :80 → :8602 |
+| fat | `http://apollo-config-fat.renew.com` | 测试域 infra-nginx 代理 :80 → :8603 |
+| uat | `http://apollo-config-uat.renew.com` | 测试域 infra-nginx 代理 :80 → :8604 |
+| prod | `http://apollo-config-prod.renew.com:8605` | 生产 DNS（PrivateZone / 独立生产 DNS）直连 :8605（方案 B，不经 infra-nginx） |
 
-> `apollo-config-{env}.renew.com` 由泛解析→infra-nginx 代理，不写入 hosts.lan，无需带端口。
+> 非生产 `apollo-config-{dev,sit,fat,uat}.renew.com` 由测试域泛解析→`infra-nginx` 代理；生产 `apollo-config-prod.renew.com:8605` 无论自建还是上云均直连 `:8605`，同时在机房 `hosts.lan` 登记供 Portal 与 `runner-prod` 经生产 WireGuard 跨域直连。
 
 ## 重要说明
 

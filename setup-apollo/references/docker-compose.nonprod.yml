@@ -52,7 +52,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:mysql://apollo-db:3306/ApolloConfigDB_dev?characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true
       SPRING_DATASOURCE_USERNAME: root
       SPRING_DATASOURCE_PASSWORD: ${APOLLO_DB_ROOT_PASSWORD}
-      JAVA_OPTS: "-server -Xms256m -Xmx512m -XX:+UseG1GC"
+      JAVA_OPTS: "-server -Xms256m -Xmx512m -XX:+UseG1GC -Deureka.instance.prefer-ip-address=true -Deureka.instance.ip-address=${APOLLO_HOST_IP} -Deureka.instance.non-secure-port=${APOLLO_CONFIG_PORT_DEV:-8601} -Deureka.instance.homePageUrl=http://${APOLLO_HOST_IP}:${APOLLO_CONFIG_PORT_DEV:-8601}/"
       TZ: Asia/Shanghai
     ports:
       - "${APOLLO_CONFIG_PORT_DEV:-8601}:8080"
@@ -85,7 +85,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:mysql://apollo-db:3306/ApolloConfigDB_dev?characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true
       SPRING_DATASOURCE_USERNAME: root
       SPRING_DATASOURCE_PASSWORD: ${APOLLO_DB_ROOT_PASSWORD}
-      JAVA_OPTS: "-server -Xms256m -Xmx384m -XX:+UseG1GC -Deureka.service.url=http://apollo-config-dev:8080/eureka/"
+      JAVA_OPTS: "-server -Xms256m -Xmx384m -XX:+UseG1GC -Deureka.service.url=http://apollo-config-dev:8080/eureka/ -Deureka.instance.prefer-ip-address=true -Deureka.instance.ip-address=${APOLLO_HOST_IP} -Deureka.instance.non-secure-port=${APOLLO_ADMIN_PORT_DEV:-8611} -Deureka.instance.homePageUrl=http://${APOLLO_HOST_IP}:${APOLLO_ADMIN_PORT_DEV:-8611}/"
       TZ: Asia/Shanghai
     ports:
       - "${APOLLO_ADMIN_PORT_DEV:-8611}:8090"
@@ -122,7 +122,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:mysql://apollo-db:3306/ApolloConfigDB_sit?characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true
       SPRING_DATASOURCE_USERNAME: root
       SPRING_DATASOURCE_PASSWORD: ${APOLLO_DB_ROOT_PASSWORD}
-      JAVA_OPTS: "-server -Xms256m -Xmx512m -XX:+UseG1GC"
+      JAVA_OPTS: "-server -Xms256m -Xmx512m -XX:+UseG1GC -Deureka.instance.prefer-ip-address=true -Deureka.instance.ip-address=${APOLLO_HOST_IP} -Deureka.instance.non-secure-port=${APOLLO_CONFIG_PORT_SIT:-8602} -Deureka.instance.homePageUrl=http://${APOLLO_HOST_IP}:${APOLLO_CONFIG_PORT_SIT:-8602}/"
       TZ: Asia/Shanghai
     ports:
       - "${APOLLO_CONFIG_PORT_SIT:-8602}:8080"
@@ -155,7 +155,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:mysql://apollo-db:3306/ApolloConfigDB_sit?characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true
       SPRING_DATASOURCE_USERNAME: root
       SPRING_DATASOURCE_PASSWORD: ${APOLLO_DB_ROOT_PASSWORD}
-      JAVA_OPTS: "-server -Xms256m -Xmx384m -XX:+UseG1GC -Deureka.service.url=http://apollo-config-sit:8080/eureka/"
+      JAVA_OPTS: "-server -Xms256m -Xmx384m -XX:+UseG1GC -Deureka.service.url=http://apollo-config-sit:8080/eureka/ -Deureka.instance.prefer-ip-address=true -Deureka.instance.ip-address=${APOLLO_HOST_IP} -Deureka.instance.non-secure-port=${APOLLO_ADMIN_PORT_SIT:-8612} -Deureka.instance.homePageUrl=http://${APOLLO_HOST_IP}:${APOLLO_ADMIN_PORT_SIT:-8612}/"
       TZ: Asia/Shanghai
     ports:
       - "${APOLLO_ADMIN_PORT_SIT:-8612}:8090"
@@ -192,7 +192,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:mysql://apollo-db:3306/ApolloConfigDB_fat?characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true
       SPRING_DATASOURCE_USERNAME: root
       SPRING_DATASOURCE_PASSWORD: ${APOLLO_DB_ROOT_PASSWORD}
-      JAVA_OPTS: "-server -Xms256m -Xmx512m -XX:+UseG1GC"
+      JAVA_OPTS: "-server -Xms256m -Xmx512m -XX:+UseG1GC -Deureka.instance.prefer-ip-address=true -Deureka.instance.ip-address=${APOLLO_HOST_IP} -Deureka.instance.non-secure-port=${APOLLO_CONFIG_PORT_FAT:-8603} -Deureka.instance.homePageUrl=http://${APOLLO_HOST_IP}:${APOLLO_CONFIG_PORT_FAT:-8603}/"
       TZ: Asia/Shanghai
     ports:
       - "${APOLLO_CONFIG_PORT_FAT:-8603}:8080"
@@ -225,7 +225,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:mysql://apollo-db:3306/ApolloConfigDB_fat?characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true
       SPRING_DATASOURCE_USERNAME: root
       SPRING_DATASOURCE_PASSWORD: ${APOLLO_DB_ROOT_PASSWORD}
-      JAVA_OPTS: "-server -Xms256m -Xmx384m -XX:+UseG1GC -Deureka.service.url=http://apollo-config-fat:8080/eureka/"
+      JAVA_OPTS: "-server -Xms256m -Xmx384m -XX:+UseG1GC -Deureka.service.url=http://apollo-config-fat:8080/eureka/ -Deureka.instance.prefer-ip-address=true -Deureka.instance.ip-address=${APOLLO_HOST_IP} -Deureka.instance.non-secure-port=${APOLLO_ADMIN_PORT_FAT:-8613} -Deureka.instance.homePageUrl=http://${APOLLO_HOST_IP}:${APOLLO_ADMIN_PORT_FAT:-8613}/"
       TZ: Asia/Shanghai
     ports:
       - "${APOLLO_ADMIN_PORT_FAT:-8613}:8090"
@@ -262,7 +262,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:mysql://apollo-db:3306/ApolloConfigDB_uat?characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true
       SPRING_DATASOURCE_USERNAME: root
       SPRING_DATASOURCE_PASSWORD: ${APOLLO_DB_ROOT_PASSWORD}
-      JAVA_OPTS: "-server -Xms256m -Xmx512m -XX:+UseG1GC"
+      JAVA_OPTS: "-server -Xms256m -Xmx512m -XX:+UseG1GC -Deureka.instance.prefer-ip-address=true -Deureka.instance.ip-address=${APOLLO_HOST_IP} -Deureka.instance.non-secure-port=${APOLLO_CONFIG_PORT_UAT:-8604} -Deureka.instance.homePageUrl=http://${APOLLO_HOST_IP}:${APOLLO_CONFIG_PORT_UAT:-8604}/"
       TZ: Asia/Shanghai
     ports:
       - "${APOLLO_CONFIG_PORT_UAT:-8604}:8080"
@@ -295,7 +295,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:mysql://apollo-db:3306/ApolloConfigDB_uat?characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true
       SPRING_DATASOURCE_USERNAME: root
       SPRING_DATASOURCE_PASSWORD: ${APOLLO_DB_ROOT_PASSWORD}
-      JAVA_OPTS: "-server -Xms256m -Xmx384m -XX:+UseG1GC -Deureka.service.url=http://apollo-config-uat:8080/eureka/"
+      JAVA_OPTS: "-server -Xms256m -Xmx384m -XX:+UseG1GC -Deureka.service.url=http://apollo-config-uat:8080/eureka/ -Deureka.instance.prefer-ip-address=true -Deureka.instance.ip-address=${APOLLO_HOST_IP} -Deureka.instance.non-secure-port=${APOLLO_ADMIN_PORT_UAT:-8614} -Deureka.instance.homePageUrl=http://${APOLLO_HOST_IP}:${APOLLO_ADMIN_PORT_UAT:-8614}/"
       TZ: Asia/Shanghai
     ports:
       - "${APOLLO_ADMIN_PORT_UAT:-8614}:8090"
@@ -319,8 +319,8 @@ services:
 
   # ================================================================
   # Portal — 统一管理界面（全局唯一，仅 nonprod 部署）
-  # 宿主机端口: 8070 | 访问：http://apollo.renew.com（infra-nginx 代理）
-  # PRO_META 使用跨网段域名，Portal 通过 infra-nginx 代理访问生产 Config Service
+  # 宿主机端口: 8070 | 访问：http://apollo.renew.com（测试域 infra-nginx 代理）
+  # PRO_META 通过生产 WireGuard 隧道直连生产 VPC 内 Apollo Config Service :8605（方案 B，无生产 infra-nginx）
   # ================================================================
   apollo-portal:
     image: apolloconfig/apollo-portal:2.5.0
@@ -339,9 +339,9 @@ services:
       SIT_META: http://apollo-config-sit:8080
       FAT_META: http://apollo-config-fat:8080
       UAT_META: http://apollo-config-uat:8080
-      # 生产环境 Config 在独立生产网段，通过 infra-nginx 代理跨网段访问
-      # 阶段四 setup-apollo --env prod 部署后，Portal 即可管理生产配置
-      PRO_META: ${APOLLO_PRO_META:-http://apollo-config-prod.renew.com}
+      # 生产环境 Config 在独立生产 VPC，通过生产 WireGuard 隧道直连 :8605（方案 B 无生产 infra-nginx）
+      # 阶段四 setup-apollo --env prod 部署并打通 WireGuard 后，Portal 中 PRO 环境状态变为可用
+      PRO_META: ${APOLLO_PRO_META:-http://apollo-config-prod.renew.com:8605}
       JAVA_OPTS: "-server -Xms256m -Xmx512m -XX:+UseG1GC"
       TZ: Asia/Shanghai
     ports:

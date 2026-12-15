@@ -64,31 +64,52 @@ SSH_CMD "ss -tlnp | grep ':8083' && echo 'PORT_IN_USE' || echo 'PORT_AVAILABLE'"
 SSH_CMD "K3S_TOKEN=\${K3S_TOKEN:-\$(head -c 16 /dev/urandom | base64 | tr -d '/+=' | head -c 24)} && echo \$K3S_TOKEN"
 ```
 
-### 步骤 6：安装 K3s（国内镜像加速）
+### 步骤 6：安装 K3s（按环境隔离网段与权限，国内镜像加速）
+
+> **全局 CIDR 防冲突规划**（避免与测试机房 `10.20/16`、测试 WG `10.21/24`、生产 VPC `10.30/16`、生产 WG `10.31/24` 重叠）：
+> - `nonprod`：`--cluster-cidr=10.22.0.0/16`、`--service-cidr=10.23.0.0/16`、`--write-kubeconfig-mode 644`
+> - `prod`：`--cluster-cidr=10.32.0.0/16`、`--service-cidr=10.33.0.0/16`、`--write-kubeconfig-mode 600`（最小权限，禁止非 root 读取集群证书）
 
 ```bash
+if [ "${K3S_ENV}" = "prod" ]; then
+  CLUSTER_CIDR="10.32.0.0/16"
+  SERVICE_CIDR="10.33.0.0/16"
+  KUBECONFIG_MODE="600"
+else
+  CLUSTER_CIDR="10.22.0.0/16"
+  SERVICE_CIDR="10.23.0.0/16"
+  KUBECONFIG_MODE="644"
+fi
+
 SSH_CMD "curl -sfL https://rancher-mirror.rancher.cn/k3s/k3s-install.sh | \
   INSTALL_K3S_MIRROR=cn \
   K3S_TOKEN=${K3S_TOKEN} \
   sh -s - server \
   --disable traefik \
-  --write-kubeconfig-mode 644 \
+  --cluster-cidr=${CLUSTER_CIDR} \
+  --service-cidr=${SERVICE_CIDR} \
+  --write-kubeconfig-mode ${KUBECONFIG_MODE} \
   --kubelet-arg='max-pods=50'"
 ```
 
-### 步骤 7：配置镜像加速器和 Harbor 仓库（关键！）
+### 步骤 7：配置镜像加速器和镜像仓库（按环境区分）
 
-> **踩坑**：
+> **踩坑与隔离原则**：
 > 1. K3s 安装后系统 Pod 需要从 docker.io 拉取镜像，国内网络无法直接访问，会导致 Pod 一直 ContainerCreating
-> 2. Harbor 运行在 HTTP 8880 端口，K3s 默认尝试 HTTPS 443 端口连接，需显式配置
+> 2. `nonprod`：上传 `references/registries.yaml`（含 Docker Hub 加速 + 测试机房 `harbor.renew.com` HTTP 仓库）
+> 3. `prod`（阿里云上云 / 方案 B）：上传 `references/registries.prod.yaml`（**仅含 Docker Hub 加速，不含 Harbor**；生产业务镜像走阿里云 ACR VPC 内网 HTTPS + `acr-registry` Secret 拉取，彻底隔离测试机房；若是同机房自建生产走 Harbor，改用 `references/registries.yaml`）
 
 ```bash
 # 创建配置目录
 SSH_CMD "mkdir -p /etc/rancher/k3s"
 
-# 上传 registries.yaml（包含 Docker Hub 加速 + Harbor 配置）
-# 必须用 scp/sftp 上传，禁止 SSH heredoc（会导致 ${VAR} 被展开）
-scp ${CLAUDE_SKILL_DIR}/references/registries.yaml ${SSH_USER:-root}@${HOST}:/etc/rancher/k3s/registries.yaml
+# 按环境选择镜像配置并上传（必须用 scp/sftp，禁止 SSH heredoc）
+if [ "${K3S_ENV}" = "prod" ]; then
+  REGISTRIES_FILE="${CLAUDE_SKILL_DIR}/references/registries.prod.yaml"
+else
+  REGISTRIES_FILE="${CLAUDE_SKILL_DIR}/references/registries.yaml"
+fi
+scp "${REGISTRIES_FILE}" ${SSH_USER:-root}@${HOST}:/etc/rancher/k3s/registries.yaml
 
 # 重启 K3s 使配置生效
 SSH_CMD "systemctl restart k3s"
@@ -141,6 +162,7 @@ SSH_CMD "kubectl rollout status deployment traefik -n traefik --timeout=120s"
 > 1. K3s 使用 Addon Controller 管理 CoreDNS ConfigMap
 > 2. 直接修改 `coredns` ConfigMap 会被 K3s 重置（重启时触发）
 > 3. 正确方式：放入 `/var/lib/rancher/k3s/server/manifests/`，K3s 每次启动自动 apply
+> 4. **`DNS_SERVER_IP` 取值**：`nonprod` 填测试机房 `dnsmasq` 内网 IP（`10.20.x.x`）；阿里云 `prod` 填 PrivateZone VPC DNS 地址 `100.100.2.136`
 
 ```bash
 # 读取 .env 中的 DNS_SERVER_IP

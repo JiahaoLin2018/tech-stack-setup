@@ -1,6 +1,6 @@
 ---
 name: setup-infra-nginx
-description: 使用 Docker Compose 部署内网唯一流量总闸，按四层域名规范（全局唯一/域级共用/非生产独有/环境级）预配置全部反代规则（含尚未部署的服务），涵盖 GitLab/Nexus/Harbor/Apollo/LGT 栈 UI/Consul-RabbitMQ 5环境 UI/Apollo Config 5环境/K3s 业务域名，TCP 透传 GitLab SSH 和 Nexus Docker。当开发者需要启动、停止、查看状态、验证 infra-nginx 服务时触发此 skill。
+description: 使用 Docker Compose 部署测试机房内网唯一流量总闸（不含生产反代），预配置全局共享层（GitLab/Nexus/Harbor/DNS）与非生产 4 环境（Apollo/LGT UI/Consul-RabbitMQ UI/K3s 业务域名）反代规则，TCP 透传 GitLab SSH 和 Nexus Docker。当开发者需要启动、停止、查看状态、验证 infra-nginx 服务时触发此 skill。
 argument-hint: "[start|stop|status|verify|logs] [--host <ip>] [--user <user>] [--password <pass>|--key <path>]"
 disable-model-invocation: true
 ---
@@ -82,48 +82,38 @@ action: start（默认）| stop | status | verify | logs
 | `harbor.renew.com` | 12-harbor.conf | `${HARBOR_HOST}:8880` | Harbor Web |
 | `dns.renew.com` | 13-dns.conf | `${DNS_HOST}:5380` | dnsmasq Web UI |
 
-### ③ 非生产独有
+### ③ 全局单门户与非生产 Apollo Config
 
 | 域名 | 配置文件 | 后端 | 说明 |
 |------|---------|------|------|
-| `apollo.renew.com` | 20-apollo-portal.conf | `${APOLLO_HOST}:8070` | Apollo Portal |
-
-### ④ 环境级 Apollo Config
-
-| 域名 | 配置文件 | 后端 | 说明 |
-|------|---------|------|------|
+| `apollo.renew.com` | 20-apollo-portal.conf | `${APOLLO_HOST}:8070` | 全局 Apollo Portal |
 | `apollo-config-dev.renew.com` | 21-apollo-config.conf | `${APOLLO_HOST}:8601` | dev Config Service |
 | `apollo-config-sit.renew.com` | 21-apollo-config.conf | `${APOLLO_HOST}:8602` | sit Config Service |
 | `apollo-config-fat.renew.com` | 21-apollo-config.conf | `${APOLLO_HOST}:8603` | fat Config Service |
 | `apollo-config-uat.renew.com` | 21-apollo-config.conf | `${APOLLO_HOST}:8604` | uat Config Service |
-| `apollo-config-prod.renew.com` | 21-apollo-config.conf | `${APOLLO_PROD_HOST}:8605` | prod Config Service（生产网段独立机器） |
 
-### ② 域级共用 UI（LGT 栈，nonprod/prod 各一套）
+### ② 非生产域级 UI（LGT 栈）
 
 | 域名 | 配置文件 | 后端 | 说明 |
 |------|---------|------|------|
 | `grafana-nonprod-ui.renew.com` | 30-grafana.conf | `${GRAFANA_NONPROD_HOST}:3000` | 非生产 Grafana UI |
-| `grafana-prod-ui.renew.com` | 30-grafana.conf | `${GRAFANA_PROD_HOST}:3000` | 生产 Grafana UI |
 | `prometheus-nonprod-ui.renew.com` | 31-prometheus.conf | `${PROMETHEUS_NONPROD_HOST}:9090` | 非生产 Prometheus UI |
-| `prometheus-prod-ui.renew.com` | 31-prometheus.conf | `${PROMETHEUS_PROD_HOST}:9090` | 生产 Prometheus UI |
 | `alertmanager-nonprod-ui.renew.com` | 32-alertmanager.conf | `${ALERTMANAGER_NONPROD_HOST}:9093` | 非生产 Alertmanager UI |
-| `alertmanager-prod-ui.renew.com` | 32-alertmanager.conf | `${ALERTMANAGER_PROD_HOST}:9093` | 生产 Alertmanager UI |
 
-### ④ 环境级 Web UI（Consul、RabbitMQ × 5 环境）
+### ④ 非生产环境级 Web UI（Consul、RabbitMQ × 4 环境）
 
 | 域名 | 配置文件 | 后端 | 说明 |
 |------|---------|------|------|
-| `consul-{dev/sit/fat/uat/prod}-ui.renew.com` | 40-consul-ui.conf | `${CONSUL_ENV_HOST}:8500` | 各环境 Consul UI |
-| `rabbitmq-{dev/sit/fat/uat/prod}-ui.renew.com` | 41-rabbitmq-ui.conf | `${RABBITMQ_ENV_HOST}:15672` | 各环境 RabbitMQ UI |
+| `consul-{dev/sit/fat/uat}-ui.renew.com` | 40-consul-ui.conf | `${CONSUL_ENV_HOST}:8500` | 非生产 Consul UI |
+| `rabbitmq-{dev/sit/fat/uat}-ui.renew.com` | 41-rabbitmq-ui.conf | `${RABBITMQ_ENV_HOST}:15672` | 非生产 RabbitMQ UI |
 
-### ④ 业务应用（内网直达 K3s，nonprod / prod 双 K3s 集群分流）
+### ④ 非生产业务应用（内网直达 K3s nonprod）
 
 | 域名 | 配置文件 | 后端 | 说明 |
 |------|---------|------|------|
 | `*.{dev,sit,fat,uat}.web/api.renew.com` | 50-k3s-business.conf | `${K3S_NONPROD_TRAEFIK_HOST}:${K3S_TRAEFIK_PORT}` | 非生产业务流量 → 非生产 K3s Traefik |
-| `*.prod.web/api.renew.com`              | 50-k3s-business.conf | `${K3S_PROD_TRAEFIK_HOST}:${K3S_TRAEFIK_PORT}`    | 生产业务流量 → 生产 K3s Traefik |
 
-> 变量在部署时由 Python 本地替换后上传，非 Docker Compose 环境变量。
+> 方案 B 约束：生产域不经过 `infra-nginx`，全部生产域名由阿里云 PrivateZone 管理并经生产 WireGuard 直连。变量在部署时由 Python 本地替换后上传，非 Docker Compose 环境变量。
 
 ## 关键约束
 
@@ -140,7 +130,7 @@ setup-infra-nginx 是全局唯一服务，传入 `--env` 参数将**立即报错
 - **hosts.lan 直连 vs infra-nginx 代理**：凡是 Pod 需要直接 TCP 连接的域名（mysql-dev/otel-nonprod 等）写入 hosts.lan，凡是浏览器/HTTP 访问的管理 UI 走泛解析→infra-nginx
 - **-ui 后缀规范（全局适用）**：
   - 环境级：`{service}-{env}-ui.renew.com`（如 `consul-dev-ui.renew.com`）
-  - 域级共用：`{service}-{nonprod|prod}-ui.renew.com`（如 `grafana-nonprod-ui.renew.com`）
+  - 非生产域级共用：`{service}-nonprod-ui.renew.com`（如 `grafana-nonprod-ui.renew.com`）
   - 纯 UI 服务（无直连数据端口）同样适用，如 `grafana-nonprod-ui.renew.com`
 - **GitLab/Nexus/Harbor/Apollo/dnsmasq**：全部通过 infra-nginx 代理（HTTP + TCP 透传），不写入 hosts.lan
 

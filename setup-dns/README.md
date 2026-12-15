@@ -87,26 +87,26 @@ dnsmasq 按四层域名规范管理域名，核心原则：**只有 Pod/微服�
 | `otel-{nonprod/prod}.renew.com` | OTel Collector | 4317/4318 | Micrometer / OTel SDK 上报（OTLP 直连） |
 | `loki-{nonprod/prod}.renew.com` | Loki | 3100 | OTel Collector 推送日志 |
 | `tempo-{nonprod/prod}.renew.com` | Tempo | 14317/14318/3200 | OTel Collector 推送链路追踪(:14317 gRPC/:14318 HTTP) / Grafana 查询(:3200) |
-| `prometheus-{nonprod/prod}.renew.com` | Prometheus | 9090 | OTel Collector 推送指标（UI 另用 prometheus-{nonprod/prod}-ui） |
-| `alertmanager-{nonprod/prod}.renew.com` | Alertmanager | 9093 | Prometheus alerting 推送 / Loki ruler 推送（UI 另用 alertmanager-{nonprod/prod}-ui） |
-| `k3s-{nonprod/prod}.renew.com` | K3s 集群 | 8083 | edge-nginx / infra-nginx 转发业务流量的目标 |
+| `prometheus-nonprod.renew.com` | Prometheus（非生产） | 9090 | OTel/Grafana 直连（UI 另用 `prometheus-nonprod-ui.renew.com`） |
+| `alertmanager-nonprod.renew.com` | Alertmanager（非生产） | 9093 | Prometheus/Loki 告警推送（UI 另用 `alertmanager-nonprod-ui.renew.com`） |
+| `k3s-nonprod.renew.com` | K3s 集群（非生产） | 8083 | edge-nginx / infra-nginx 转发测试业务流量的目标 |
+| `apollo-config-prod.renew.com` | Apollo Config（生产） | 8605 | 仅测试机房 Portal / `runner-prod` 经生产 WireGuard 跨域直连（生产域其余 13 条记录统一归阿里云 PrivateZone 管理） |
 
-> hosts.lan 合计 **37 条**精确记录，全部使用 `CHANGE_ME_*` 占位符。
+> hosts.lan 合计 **27 条**精确记录（20 条非生产中间件 + 6 条非生产域级 + 1 条生产 Apollo 跨域直连），全部使用 `CHANGE_ME_*` 占位符。
 
-### 代理层：不写 hosts.lan，由泛解析→infra-nginx 处理
+### 代理层：不写 hosts.lan，由泛解析→infra-nginx 处理（仅测试域，方案 B）
 
-`dnsmasq.conf` 的泛解析 `address=/.renew.com/${INFRA_NGINX_IP}` 将所有未命中 hosts.lan 的 `*.renew.com` 解析到 infra-nginx，以下域名**不需要写入 hosts.lan**：
+`dnsmasq.conf` 的泛解析 `address=/.renew.com/${INFRA_NGINX_IP}` 将所有未命中 hosts.lan 的测试域 `*.renew.com` 解析到测试机房 `infra-nginx`，以下域名**不需要写入 hosts.lan**（生产 UI 不走测试域 infra-nginx，由阿里云 PrivateZone + 生产 WireGuard 经 `域名:端口` 直连）：
 
 | 域名示例 | 服务 | 浏览器访问地址 |
 |---------|------|--------------|
 | `grafana-nonprod-ui.renew.com` | Grafana（非生产） | `http://grafana-nonprod-ui.renew.com` |
-| `grafana-prod-ui.renew.com` | Grafana（生产） | `http://grafana-prod-ui.renew.com` |
 | `prometheus-nonprod-ui.renew.com` | Prometheus UI | `http://prometheus-nonprod-ui.renew.com` |
 | `alertmanager-nonprod-ui.renew.com` | Alertmanager UI | `http://alertmanager-nonprod-ui.renew.com` |
-| `consul-{env}-ui.renew.com` | Consul UI | `http://consul-dev-ui.renew.com` |
-| `rabbitmq-{env}-ui.renew.com` | RabbitMQ 管理 | `http://rabbitmq-dev-ui.renew.com` |
-| `apollo.renew.com` | Apollo Portal | `http://apollo.renew.com` |
-| `apollo-config-{env}.renew.com` | Apollo Config | `http://apollo-config-dev.renew.com` |
+| `consul-{dev/sit/fat/uat}-ui.renew.com` | Consul UI（非生产） | `http://consul-dev-ui.renew.com` |
+| `rabbitmq-{dev/sit/fat/uat}-ui.renew.com` | RabbitMQ 管理（非生产） | `http://rabbitmq-dev-ui.renew.com` |
+| `apollo.renew.com` | Apollo Portal（全局唯一） | `http://apollo.renew.com` |
+| `apollo-config-{dev/sit/fat/uat}.renew.com` | Apollo Config（非生产） | `http://apollo-config-dev.renew.com` |
 | `gitlab.renew.com` | GitLab | `http://gitlab.renew.com` |
 | `nexus.renew.com` | Nexus | `http://nexus.renew.com` |
 | `harbor.renew.com` | Harbor | `http://harbor.renew.com` |
@@ -156,21 +156,22 @@ CHANGE_ME_MYSQL_UAT_IP    mysql-uat.renew.com
 CHANGE_ME_MYSQL_PROD_IP   mysql-prod.renew.com
 # Redis / MongoDB / RabbitMQ / Consul 各 5 条，结构相同
 
-# ====== ② 域级直连 — 可观测性 ======
+# ====== ② 非生产域级直连 — 可观测性与 K3s（6 条）======
 CHANGE_ME_OTEL_NONPROD_IP          otel-nonprod.renew.com
-CHANGE_ME_OTEL_PROD_IP             otel-prod.renew.com
-# Loki / Tempo / Prometheus / Alertmanager / K3s 结构相同
+CHANGE_ME_LOKI_NONPROD_IP          loki-nonprod.renew.com
+CHANGE_ME_TEMPO_NONPROD_IP         tempo-nonprod.renew.com
+CHANGE_ME_PROMETHEUS_NONPROD_IP    prometheus-nonprod.renew.com
 CHANGE_ME_ALERTMANAGER_NONPROD_IP  alertmanager-nonprod.renew.com
-CHANGE_ME_ALERTMANAGER_PROD_IP     alertmanager-prod.renew.com
 CHANGE_ME_K3S_NONPROD_IP           k3s-nonprod.renew.com
-CHANGE_ME_K3S_PROD_IP              k3s-prod.renew.com
 
-# 合计 37 条；Web UI / Apollo / GitLab 等代理域名不写入
+# ====== ③ 跨界单向直连（1 条，供 Portal / runner-prod 经生产 WireGuard 访问 :8605）======
+CHANGE_ME_APOLLO_PROD_VPC_IP       apollo-config-prod.renew.com
+
+# 合计 27 条（非生产中间件 20 条 + 非生产域级 6 条 + 生产 Apollo 1 条）；
+# 生产其余 13 条内网域名统一归生产独立 DNS（阿里云 PrivateZone 或独立生产 dnsmasq）管理
 ```
 
-**多机扩展时：** 只修改对应域名的 IP（如 `mysql-prod.renew.com` 改为生产数据库机器 IP），其余不变。
-
-修改后重启生效：
+**多机扩展时：** 只需修改测试机房内对应非生产域名的 IP（生产域域名在生产独立 DNS 中维护），修改后重启生效：
 ```bash
 docker restart tech-dns
 ```

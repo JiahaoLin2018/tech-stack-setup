@@ -82,19 +82,43 @@ HAS_INSTALLER=$(ssh [AUTH_OPTS] -p <SSH_PORT> <SSH_USER>@<HOST> \
 - 若 `YES` 或 `EXTRACTED`：跳到步骤 6
 - 若 `NO`：提示用户手工下载并上传
 
-#### 5.2 手工下载安装包
+#### 5.2 获取安装包（优先用 skill 缓存，缺失则自动下载）
 
-**下载地址**：https://github.com/goharbor/harbor/releases/download/v2.12.0/harbor-offline-installer-v2.12.0.tgz
+安装包统一缓存到 `<skill_dir>/cache/`。在**操作机**（运行 skill 的机器）执行以下逻辑：缓存命中直接用，缺失则自动从官方下载并校验完整性。
 
-> 也可以从其他镜像源下载，确保文件大小约 637MB。
+```bash
+HARBOR_VERSION="v2.12.0"
+INSTALLER="harbor-offline-installer-${HARBOR_VERSION}.tgz"
+CACHE_DIR="<skill_dir>/cache"
+LOCAL_FILE="${CACHE_DIR}/${INSTALLER}"
+DOWNLOAD_URL="https://github.com/goharbor/harbor/releases/download/${HARBOR_VERSION}/${INSTALLER}"
+
+mkdir -p "$CACHE_DIR"
+
+# 缓存缺失则自动从官方下载（约 640MB）
+if [ ! -f "$LOCAL_FILE" ]; then
+  echo "本地缓存未找到 $INSTALLER，从 Harbor 官方下载..."
+  curl -fL --progress-bar -o "${LOCAL_FILE}.part" "$DOWNLOAD_URL" && mv "${LOCAL_FILE}.part" "$LOCAL_FILE"
+fi
+
+# 完整性校验：tgz 能正常列出即完整（防下载中断）
+if ! tar tzf "$LOCAL_FILE" >/dev/null 2>&1; then
+  echo "[ERROR] $INSTALLER 损坏/不完整，已删除。请重试，或手工下载：$DOWNLOAD_URL"
+  rm -f "$LOCAL_FILE"
+  exit 1
+fi
+echo "安装包就绪：$LOCAL_FILE"
+```
+
+> **纯离线环境**（操作机无法访问 GitHub）：在能联网的机器下载后，放到 `<skill_dir>/cache/` 即可，上述逻辑会自动复用并校验。获取方式、版本与校验详见 [`cache/README.md`](../cache/README.md)。
 
 #### 5.3 上传到远程服务器
 
 **方式一：使用 scp 命令**
 
 ```bash
-# 本地文件路径（根据实际下载位置调整）
-LOCAL_FILE="/path/to/harbor-offline-installer-v2.12.0.tgz"
+# 本地文件路径（默认用 5.2 准备好的 skill 缓存）
+LOCAL_FILE="<skill_dir>/cache/harbor-offline-installer-v2.12.0.tgz"
 
 # 上传到远程服务器
 scp -P <SSH_PORT> "$LOCAL_FILE" <SSH_USER>@<HOST>:/opt/tech-stack/harbor/
@@ -111,7 +135,7 @@ SSH_PORT = <SSH_PORT>
 SSH_USER = "<SSH_USER>"
 SSH_PASSWORD = "<SSH_PASSWORD>"  # 或使用密钥
 REMOTE_DIR = "/opt/tech-stack/harbor"
-LOCAL_FILE = "/path/to/harbor-offline-installer-v2.12.0.tgz"  # 用户指定的本地文件路径
+LOCAL_FILE = "<skill_dir>/cache/harbor-offline-installer-v2.12.0.tgz"  # 默认用 skill 缓存（见 5.2）
 
 # 检查本地文件
 if not os.path.exists(LOCAL_FILE):

@@ -53,13 +53,21 @@ ssh root@<IP> "vi /opt/tech-stack/gitlab-runner/.env"
 
 | 宿主机路径 | 容器内挂载 | 用途 |
 |-----------|-----------|------|
-| `/opt/tech-stack/cicd/app.sh` | `/opt/tech-stack/cicd/app.sh` | CI Job 部署脚本 |
+| `/opt/tech-stack/cicd/app.sh` | `/opt/tech-stack/cicd/app.sh` | CI Job 部署脚本（同机房 Harbor 模式源自 `references/app.sh`；阿里云生产 ACR 模式源自 `references/app-aliyun-prod.sh`） |
 | `/opt/tech-stack/cicd/settings.xml` | `/root/.m2/settings.xml` | Maven 配置（Nexus 镜像） |
 | `/opt/tech-stack/cicd/kubeconfig` | `/opt/tech-stack/cicd/kubeconfig` | K3s 访问凭证 |
 | `/opt/tech-stack/cicd/kubectl-bin` | `/usr/local/bin/kubectl` | 静态 kubectl v1.32.0 |
 | `/opt/tech-stack/cicd/jq-static` | `/usr/local/bin/jq` | 静态 jq 1.7.1 |
 | `/opt/tech-stack/cicd/docker-static` | `/usr/local/bin/docker` | docker CLI |
 | `/opt/tech-stack/cicd/opentelemetry-javaagent.jar` | `/opt/otel/opentelemetry-javaagent.jar` | OTel Java Agent v2.26.1（Spring Boot 2.x 兜底） |
+
+### `references/` 部署脚本版本说明
+
+| 模板文件 | 状态 | 作用 |
+|---------|------|------|
+| `references/app.sh` | **现役 ①** | 同机房部署脚本（非生产 `dev/sit/fat/uat` + 同机房自建生产），使用内网 Harbor，上传为 `/opt/tech-stack/cicd/app.sh` |
+| `references/app-aliyun-prod.sh` | **现役 ②** | 阿里云生产部署脚本（本地机房 `runner-prod` → 阿里云 K3s），使用阿里云 ACR（公网推 / VPC 内网拉）+ `:8605` 方案 B 直连，上传为 `/opt/tech-stack/cicd/app.sh` |
+| `references/app-history.sh` | **历史参考（脱敏）** | 旧架构脱敏归档脚本（仅作历史比对参考，不参与部署） |
 
 ### 为什么必须用静态二进制
 

@@ -2,7 +2,7 @@
 
 本目录是 Tech Stack Setup 的全套架构与运维参考文档。
 
-> 架构权威是项目根目录的 [architecture-blueprint.md](../architecture-blueprint.md)（v1.9.0）。本目录文档是其分主题的详细阐述与运维落地。
+> 架构权威是项目根目录的 [architecture-blueprint.md](../architecture-blueprint.md)（v2.0.0），生产上云与双 WireGuard 自治细则见 [cloud-migration-reference.md](../cloud-migration-reference.md)。
 
 ---
 
@@ -11,13 +11,14 @@
 | 文档 | 内容 | 适合谁读 |
 |------|------|---------|
 | [部署原则](deployment-principles.md) | 核心原则、规划流程、前置准备（Docker / 内核 / 镜像 / 配置上传 / Exporter 用户 / 密码生成）、版本兼容踩坑 | 运维 / 部署启动 |
-| [网络架构](network-architecture.md) | 四层域名规范、hosts.lan 必备 37 条、DNS 解析机制、双入口流量路径、多环境 DNS 解析对照 | 网络设计 / 排障 |
+| [网络架构](network-architecture.md) | 四层域名规范、方案 B（机房 hosts.lan 27 条 + 生产 PrivateZone 13 条）、双 WireGuard VPN 与双入口流量路径 | 网络设计 / 排障 |
 | [配置参考](configuration-reference.md) | 跨节点连接清单（按 ABCDE 五类 skill 分组）、服务访问方式总表、多环境配置差异、env→domainEnv 映射 | 配置管理 |
 | [可观测性数据流](observability-pipeline.md) | OTel→Tempo/Loki/Prometheus 完整数据流、env 标签注入主通路、Spring Boot 双方案接入、告警流程 | 监控架构 / 排障 |
 | [请求生命周期](request-lifecycle.md) | "用户申请贷款"案例（PROD 视角）+ nonprod / prod 数据隔离演示 + 服务参与总结 | 新人入门 / 理解全貌 |
 | [资源规划](resource-planning.md) | 单实例资源建议（按五类 skill）、高可用演进路径、备份策略、部署模式说明 | 容量评估 / 生产规划 |
 | [K3s 资源协作](k3s-routing-guide.md) | K3s 内 Deployment / Pod / Service / IngressRoute / Traefik 角色比喻 + 完整路由链路 | K3s 新人 |
-| [部署指南模板库](deployment-guide/) | 五阶段 21 个 task 模板（按 architecture-blueprint.md 第五部分），按用户环境填充具体 IP 后生成 deployment-plan/ | 实际部署 |
+| [部署指南模板库](deployment-guide/) | 五阶段 task 模板（按 architecture-blueprint.md 第五部分），按用户环境填充具体 IP 后生成 deployment-plan/ | 实际部署 |
+| [老机房历史参考与迁移脚本](idc-legacy-reference/) | **历史资料归档（已脱敏）**：GitLab/Nexus 资产迁移脚本、数据库备份脚本、旧集群 HA 配置参考（非现行部署标准） | 数据迁移 / HA 参考 |
 
 ---
 
@@ -54,10 +55,10 @@
 
 | 流量类型 | 入口 | 路径 |
 |---------|------|------|
-| **公网业务流量** | edge-nginx (DMZ 双实例) | `*.{env}.{web\|api}.renew.com` → edge-nginx HTTPS → k3s-{nonprod\|prod}.renew.com:8083 → Pod |
-| **内部管理流量** | infra-nginx :80 | 浏览器 → 各管理 UI（Grafana / GitLab / Harbor / Apollo / Consul / RabbitMQ 等） |
-| **内网业务流量** | infra-nginx :80 | 业务域名按 nonprod / prod 双 K3s 分流（与公网到 Traefik 入口一致） |
-| **微服务直连基础设施** | DNS 直连，不经过 Nginx | Pod → CoreDNS → dnsmasq → hosts.lan → 直连数据端口 |
+| **公网业务流量** | edge-nginx (DMZ 双实例) | `*.{env}.{web\|api}.renew.com` → edge-nginx HTTPS（公开/白名单）→ k3s-{nonprod\|prod}.renew.com:8083 → Pod |
+| **测试机房内部管理流量** | infra-nginx :80 | 测试内网/测试 WireGuard → GitLab / Nexus / Harbor / Apollo Portal / 非生产 UI（不含生产） |
+| **生产内部管理流量（方案 B）** | 生产 WireGuard + PrivateZone | 运维连生产 WireGuard → PrivateZone → `域名:端口` 直连（如 `grafana-prod.renew.com:3000`、`rabbitmq-prod.renew.com:15672`） |
+| **微服务直连基础设施** | DNS 直连，不经过 Nginx | 测试 Pod → `dnsmasq`；生产 Pod → 阿里云 PrivateZone → 直连数据端口 |
 | **TCP 透传** | infra-nginx stream 块 | GitLab SSH `:2222` / Nexus Docker `:8082` |
 
 ---
@@ -96,7 +97,8 @@
 | **Alertmanager v0.28** | 告警去重 / 分组 / 路由（钉钉 / 邮件 / Slack）|
 | **Grafana 11.4** | 统一可视化看板（Trace ↔ Log ↔ Metrics 三向跳转，$env 模板变量切换）|
 | **GitLab Runner 17.8** | CI/CD 执行器 + CI Job 执行环境一站式部署（含 OTel Java Agent）|
-| **edge-nginx 1.27** | 公网业务流量入口（DMZ 双实例物理隔离），HTTPS / 限流 / IP 白名单 |
+| **edge-nginx 1.27** | 公网业务流量入口（DMZ 双实例物理隔离），HTTPS / 限流 / 按域名公开或 IP 白名单 |
+| **WireGuard (`wg-easy` v14)** | 双域独立隐身加密隧道（测试 `10.21.0.0/24` / 生产 `10.31.0.0/24`），替代 OpenVPN，公网彻底封死 SSH/DB/K3s |
 
 ### 配置中心 — 合并部署（D 类）
 

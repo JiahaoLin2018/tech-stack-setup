@@ -61,45 +61,35 @@ infra-nginx 作为内部管理界面的统一入口 + 业务域名内网直达�
 | `harbor.renew.com` | `${HARBOR_HOST}:8880` | Harbor Registry |
 | `dns.renew.com` | `${DNS_HOST}:5380` | dnsmasq Web UI |
 
-### ③ 非生产独有
+### ③ 全局单门户与非生产 Apollo Config
 
 | 域名 | 目标 | 说明 |
 |------|------|------|
-| `apollo.renew.com` | `${APOLLO_HOST}:8070` | Apollo Portal（仅非生产访问）|
+| `apollo.renew.com` | `${APOLLO_HOST}:8070` | 全局 Apollo Portal（跨生产 WireGuard 挂载 PRO） |
+| `apollo-config-dev/sit/fat/uat.renew.com` | `${APOLLO_HOST}:8601-8604` | 非生产 4 环境 Config Service |
 
-### ④ 环境级 Apollo Config Service
-
-| 域名 | 目标 | 说明 |
-|------|------|------|
-| `apollo-config-dev/sit/fat/uat.renew.com` | `${APOLLO_HOST}:8601-8604` | 非生产 Config Service |
-| `apollo-config-prod.renew.com` | `${APOLLO_PROD_HOST}:8605` | 生产 Config Service（独立网段）|
-
-### ② 域级共用 UI（nonprod/prod 各一套）
+### ② 非生产域级 UI
 
 | 域名 | 目标 | 说明 |
 |------|------|------|
 | `grafana-nonprod-ui.renew.com` | `${GRAFANA_NONPROD_HOST}:3000` | 非生产 Grafana |
-| `grafana-prod-ui.renew.com` | `${GRAFANA_PROD_HOST}:3000` | 生产 Grafana |
 | `prometheus-nonprod-ui.renew.com` | `${PROMETHEUS_NONPROD_HOST}:9090` | 非生产 Prometheus UI |
-| `prometheus-prod-ui.renew.com` | `${PROMETHEUS_PROD_HOST}:9090` | 生产 Prometheus UI |
 | `alertmanager-nonprod-ui.renew.com` | `${ALERTMANAGER_NONPROD_HOST}:9093` | 非生产 Alertmanager UI |
-| `alertmanager-prod-ui.renew.com` | `${ALERTMANAGER_PROD_HOST}:9093` | 生产 Alertmanager UI |
 
-### ④ 环境级 Web UI（5 环境独立）
+### ④ 非生产环境级 Web UI（dev/sit/fat/uat）
 
 | 域名 | 目标 | 说明 |
 |------|------|------|
-| `consul-{dev/sit/fat/uat/prod}-ui.renew.com` | `${CONSUL_{ENV}_HOST}:8500` | 各环境 Consul UI |
-| `rabbitmq-{dev/sit/fat/uat/prod}-ui.renew.com` | `${RABBITMQ_{ENV}_HOST}:15672` | 各环境 RabbitMQ 管理 UI |
+| `consul-{dev/sit/fat/uat}-ui.renew.com` | `${CONSUL_{ENV}_HOST}:8500` | 非生产 Consul UI |
+| `rabbitmq-{dev/sit/fat/uat}-ui.renew.com` | `${RABBITMQ_{ENV}_HOST}:15672` | 非生产 RabbitMQ 管理 UI |
 
-### ④ 业务应用（内网直达 K3s Traefik，nonprod / prod 双 K3s 分流）
+### ④ 非生产业务应用（内网直达 K3s Traefik）
 
 | 域名 | 目标 | 说明 |
 |------|------|------|
 | `*.{dev,sit,fat,uat}.web/api.renew.com` | `${K3S_NONPROD_TRAEFIK_HOST}:${K3S_TRAEFIK_PORT}` | 非生产业务流量 → 非生产 K3s |
-| `*.prod.web/api.renew.com` | `${K3S_PROD_TRAEFIK_HOST}:${K3S_TRAEFIK_PORT}` | 生产业务流量 → 生产 K3s |
 
-> 所有 ${VAR} 在部署时由 Python 本地替换后上传，变量值来自 `.env` 文件。
+> 方案 B 隔离约束：生产域所有管理 UI 与服务不经 `infra-nginx`，由阿里云 PrivateZone + 生产 WireGuard VPN 直接管理。所有 `${VAR}` 在部署时由 Python 本地替换后上传，变量值来自 `.env` 文件。
 
 ## 目录结构
 
@@ -128,7 +118,7 @@ setup-infra-nginx/
 - 使用 host 网络模式，直接绑定宿主机端口
 - 前置条件：Harbor 必须配置为 :8880（避免占用 :80）
 - DNS 泛解析必须指向本机 IP（`INFRA_NGINX_IP` 配置在 setup-dns .env 中）
-- `K3S_NONPROD_TRAEFIK_HOST` / `K3S_PROD_TRAEFIK_HOST` 必须使用 K3s 节点的宿主机实际 IP，不能用 127.0.0.1（K3s svclb 通过 iptables DNAT，不监听 loopback）
+- `K3S_NONPROD_TRAEFIK_HOST` 必须使用非生产 K3s 节点的宿主机实际 IP，不能用 127.0.0.1（K3s svclb 通过 iptables DNAT，不监听 loopback）
 - nginx 配置中的 `${VAR}` 由本地 Python 正则替换为 `.env` 实际值后上传
 - 已预配置的反代规则在上游服务部署完成前返回 502/504，nginx 自身保持可用
 - 生产环境建议通过宿主机防火墙或 nginx `allow/deny` 指令将 :80 / :2222 / :8082 来源 IP 限制为内网/VPN 段

@@ -130,7 +130,8 @@ setup-edge-nginx/
 - 强加密套件
 - HSTS 安全头
 - X-Frame-Options / X-Content-Type-Options 等安全头
-- IP 白名单访问控制（按域名 add-route）
+- IP 白名单访问控制（按域名 add-route，支持同时承载公开业务、上下游渠道白名单、内部后台白名单）
+- 真实 IP 还原预留（`references/conf/nginx/includes/real-ip.conf`，前置阿里云 SLB/ALB/WAF 时按需启用）
 - 限流 zone 预置三档（`edge_loose` / `edge_normal` / `edge_strict`），见 `references/conf/nginx/includes/rate-limit.conf`，server / location 按需 `include limit_req`
 
 ## 常见问题

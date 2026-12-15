@@ -4,13 +4,21 @@
 
 ---
 
-## 一、脚本职责
+## 一、脚本职责与版本说明
 
-`app.sh` 是 CI/CD Pipeline 的核心脚本，负责：
+`setup-gitlab-runner/references/` 目录下包含以下部署脚本（实际部署时按场景二选一上传至 Runner 的 `/opt/tech-stack/cicd/app.sh`）：
+
+| 脚本文件 | 状态 | 适用场景 | 镜像仓库 | Apollo Config 地址 |
+|---------|------|---------|---------|-------------------|
+| `references/app.sh` | **现役 ①** | 同机房测试（`dev/sit/fat/uat`）+ 同机房自建生产 | Harbor (`harbor.renew.com`) | `http://apollo-config-{env}.renew.com`（经测试域 infra-nginx） |
+| `references/app-aliyun-prod.sh` | **现役 ②** | 本地测试机房 Runner → 阿里云生产 VPC（仅允许 `prod`） | 阿里云 ACR（公网 `ACR_PUSH_URL` 推 / VPC 内网 `ACR_PULL_URL` 拉） | `http://apollo-config-prod.renew.com:8605`（PrivateZone / WireGuard 直连，方案 B） |
+| `references/app-history.sh` | **历史参考（脱敏）** | 旧架构归档参考（老 K8s `extensions/v1beta1`、Pinpoint、Filebeat、Consul Sidecar），**不参与部署** | — | — |
+
+脚本核心职责：
 
 1. **读取 Apollo 配置**：从 `tech.common` namespace 获取 `ops.*` 配置项
 2. **构建 Docker 镜像**：根据应用类型（Java/前端/Python）生成 Dockerfile 并构建
-3. **推送镜像到 Harbor**：`harbor.renew.com/library/{appId}:{commitSha}`
+3. **推送镜像到仓库**：同机房推 Harbor（`harbor.renew.com/library/{appId}:{commitSha}`），阿里云生产推 ACR（`{ACR_PUSH_URL}/{ACR_NAMESPACE}/{appId}:{commitSha}`，K3s 走内网 `{ACR_PULL_URL}` 拉取）
 4. **部署到 K3s**：动态生成并 apply K8s 资源
 
 ---
@@ -126,7 +134,11 @@ spec:
         lifecycle:
           preStop:
             exec:
-              command: ["/bin/sh", "-c", "sleep 5 && curl -X PUT http://consul-{env}.renew.com:8500/v1/agent/service/deregister/{appId}"]
+              command:
+              - /bin/sh
+              - -c
+              - |-
+                curl -sf -X POST -H 'Content-Type: application/json' -d '{"status":"DOWN"}' http://127.0.0.1:{appPort}/actuator/service-registry >/dev/null 2>&1 || true; sleep 10
         livenessProbe:
           httpGet:
             path: {ops.appHealthUri}

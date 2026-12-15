@@ -355,7 +355,7 @@ OTel Collector                          Loki 3.5+
 |------|---|------|
 | `allow_structured_metadata` | `true` | 启用结构化元数据存储 |
 | `otlp_config.resource_attributes` | 自动索引 OTLP resource attributes | 包括 service.name → service_name；deployment.environment → deployment_environment |
-| `auth_enabled`（生产）| **`true`** | 强制多租户认证（蓝图安全加固基线） |
+| `auth_enabled`（nonprod/prod）| `false` | 单租户独立实例统一关闭（通过独立 VPC + 安全组 + WireGuard 隔离，避免无 `X-Scope-OrgID` 报 401） |
 
 ---
 

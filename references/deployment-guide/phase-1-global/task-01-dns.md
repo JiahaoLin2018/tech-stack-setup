@@ -16,28 +16,31 @@
 - DNS 是整个架构的基石，必须最先部署
 - `network_mode: host` 必启（bridge 模式 UDP 转发超时）
 - `bind-dynamic` 必启（避免 Docker 网桥导致静默丢弃查询）
-- hosts.lan 需预规划全部直连域名 → IP 映射（37 条必备）
+- hosts.lan 需预规划测试域直连域名 → IP 映射（27 条必备；生产域 13 条归生产独立 DNS / 阿里云 PrivateZone 管理）
 
-## hosts.lan 预规划清单（必备 37 条）
+## hosts.lan 预规划清单（测试机房 27 条）
 
 ```
-# ====== ④ 环境级直连 — 5 服务 × 5 环境 = 25 条 ======
-<IP>   mysql-{dev,sit,fat,uat,prod}.renew.com
-<IP>   redis-{dev,sit,fat,uat,prod}.renew.com
-<IP>   mongodb-{dev,sit,fat,uat,prod}.renew.com
-<IP>   rabbitmq-{dev,sit,fat,uat,prod}.renew.com
-<IP>   consul-{dev,sit,fat,uat,prod}.renew.com
+# ====== ④ 非生产环境级直连 — 5 服务 × 4 环境 = 20 条 ======
+<IP>   mysql-{dev,sit,fat,uat}.renew.com
+<IP>   redis-{dev,sit,fat,uat}.renew.com
+<IP>   mongodb-{dev,sit,fat,uat}.renew.com
+<IP>   rabbitmq-{dev,sit,fat,uat}.renew.com
+<IP>   consul-{dev,sit,fat,uat}.renew.com
 
-# ====== ② 域级直连 — 6 服务 × 2 域 = 12 条 ======
-<IP>   otel-{nonprod,prod}.renew.com
-<IP>   loki-{nonprod,prod}.renew.com
-<IP>   tempo-{nonprod,prod}.renew.com
-<IP>   prometheus-{nonprod,prod}.renew.com
-<IP>   alertmanager-{nonprod,prod}.renew.com
-<IP>   k3s-{nonprod,prod}.renew.com
+# ====== ② 非生产域级直连 — 6 条 ======
+<IP>   otel-nonprod.renew.com
+<IP>   loki-nonprod.renew.com
+<IP>   tempo-nonprod.renew.com
+<IP>   prometheus-nonprod.renew.com
+<IP>   alertmanager-nonprod.renew.com
+<IP>   k3s-nonprod.renew.com
+
+# ====== 跨界单向直连 — 1 条（供 Apollo Portal 与 runner-prod 经生产 WireGuard 访问 :8605）======
+<IP>   apollo-config-prod.renew.com
 ```
 
-> 不写入 hosts.lan 的域名（gitlab/nexus/harbor/dns/apollo/grafana-*-ui 等）由 dnsmasq 泛解析 `address=/.renew.com/<INFRA_NGINX_IP>` 兜底到 infra-nginx。
+> 不写入 hosts.lan 的测试域 UI 域名（gitlab/nexus/harbor/dns/apollo/grafana-nonprod-ui 等）由 dnsmasq 泛解析 `address=/.renew.com/<INFRA_NGINX_IP>` 兜底到测试域 `infra-nginx`。生产域全部 13 条内网域名统一归生产独立 DNS（阿里云 PrivateZone 或独立生产 dnsmasq）管理。
 
 ## 关键 .env 配置
 
@@ -65,7 +68,7 @@
 - [ ] `nslookup grafana-nonprod-ui.renew.com <DNS_IP>` 返回 `INFRA_NGINX_IP`
 - [ ] `nslookup baidu.com <DNS_IP>` 通过上游 DNS 正常解析
 - [ ] `dns.renew.com` Web UI 可访问（部署后由 infra-nginx 反代）
-- [ ] `hosts.lan` 至少 37 条必备直连域名
+- [ ] `hosts.lan` 至少 27 条测试域直连与跨界域名（生产 13 条另由生产独立 DNS / PrivateZone 管理）
 
 ## 资源建议
 

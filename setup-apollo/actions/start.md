@@ -63,10 +63,22 @@ scp -i ${SSH_KEY_PATH} -r -P ${SSH_PORT:-22} \
 SSH_CMD "cp ${DEPLOY_DIR}/${COMPOSE_FILE} ${DEPLOY_DIR}/docker-compose.yml"
 ```
 
-### 步骤 6：检查并初始化远程 .env
+### 步骤 6：检查并初始化远程 .env（含 APOLLO_HOST_IP 注入）
 
 ```bash
 SSH_CMD "ls ${DEPLOY_DIR}/.env 2>/dev/null || cp ${DEPLOY_DIR}/.env.example ${DEPLOY_DIR}/.env"
+# 自动写入宿主机内网 IP（供内置 Eureka 对外注册真实宿主机 IP + 映射端口，避免上报 172.x Docker 桥接 IP）
+SSH_CMD "
+if grep -q '^APOLLO_HOST_IP=CHANGE_ME_' ${DEPLOY_DIR}/.env; then
+  DETECTED_IP=\$(hostname -I | awk '{print \$1}')
+  TARGET_IP='${HOST}'
+  if [ \"\$TARGET_IP\" = 'localhost' ] || [ \"\$TARGET_IP\" = '127.0.0.1' ] || [ -z \"\$TARGET_IP\" ]; then
+    TARGET_IP=\"\$DETECTED_IP\"
+  fi
+  sed -i \"s|^APOLLO_HOST_IP=.*|APOLLO_HOST_IP=\${TARGET_IP}|\" ${DEPLOY_DIR}/.env
+  echo \"已自动写入 APOLLO_HOST_IP=\${TARGET_IP}\"
+fi
+"
 SSH_CMD "grep -q 'CHANGE_ME_' ${DEPLOY_DIR}/.env && \
   echo 'WARNING: .env 中存在 CHANGE_ME_ 占位值，生产环境请先修改'"
 ```
@@ -256,14 +268,14 @@ Spring Boot 示例（按环境选择域名）：
 ```
 ✅ Apollo [prod] 已在 ${HOST} 启动（3 个容器）
 
-生产 Config Service：http://apollo-config-prod.renew.com
-生产 Admin Service（仅 Portal 内部）：http://${HOST}:8615
+生产 Config Service（PrivateZone / WireGuard 直连）：http://apollo-config-prod.renew.com:8605
+生产 Admin Service（仅 Portal 内部直连）：http://${HOST}:8615
 
-接下来：在非生产 Apollo Portal 中将 PRO 环境 Meta Server 更新为：
-  http://apollo-config-prod.renew.com
+接下来：确认非生产 Apollo Portal 的 APOLLO_PRO_META 为：
+  http://apollo-config-prod.renew.com:8605
 
-Spring Boot 生产接入：
-  apollo.meta=http://apollo-config-prod.renew.com
+Spring Boot 生产接入（方案 B，无生产 infra-nginx）：
+  apollo.meta=http://apollo-config-prod.renew.com:8605
 ```
 
 ---
@@ -323,5 +335,5 @@ Spring Boot 生产接入：
 | sit | http://apollo-config-sit.renew.com |
 | fat | http://apollo-config-fat.renew.com |
 | uat | http://apollo-config-uat.renew.com |
-| prod | http://apollo-config-prod.renew.com |
+| prod | http://apollo-config-prod.renew.com:8605（PrivateZone 直连，无生产 infra-nginx） |
 ```

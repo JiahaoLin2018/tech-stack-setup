@@ -159,8 +159,8 @@ deployment-plan/                    ← AI 生成的（具体执行计划）
 
 | # | 阶段 | 任务 | Skill | 前置 | 核心产出 |
 |---|------|------|-------|------|---------|
-| 01 | 一 | DNS | `setup-dns` | — | hosts.lan 域名映射，37 条直连域名 |
-| 02 | 一 | infra-nginx | `setup-infra-nginx` | 01 | 全部反代规则预配置（含尚未部署的服务） |
+| 01 | 一 | DNS | `setup-dns` | — | 测试机房 hosts.lan 域名映射（27 条；生产 13 条归生产独立 DNS / PrivateZone） |
+| 02 | 一 | infra-nginx | `setup-infra-nginx` | 01 | 测试域全局与非生产反代规则（不含生产，方案 B） |
 | 03 | 一 | GitLab | `setup-gitlab` | 01 | 代码托管平台 |
 | 04 | 一 | Nexus | `setup-nexus` | 01 | Maven / NPM 私服 |
 | 05 | 一 | Harbor | `setup-harbor` | 01 | Docker 镜像仓库 |

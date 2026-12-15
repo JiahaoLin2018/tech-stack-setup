@@ -17,17 +17,19 @@
 - 全局唯一服务，C 类不接受 `--env`
 - nginx 静态变量（`$host` / `$remote_addr` 等）严禁 envsubst 渲染（会被吞掉），由 skill 内部用 Python 正则替换 `${SERVICE_HOST}` 类自定义变量
 
-## 预配置反代规则总览
+## 预配置反代规则总览（仅全局共享层 + 非生产域，不含生产）
 
 | 类型 | 域名规范 | 后端 |
 |------|---------|------|
 | HTTP 反代 — 全局唯一 | `gitlab.renew.com` / `nexus.renew.com` / `harbor.renew.com` / `dns.renew.com` | 各自后端 IP:端口 |
-| HTTP 反代 — 域级共用 UI | `grafana-{nonprod\|prod}-ui.renew.com` / `prometheus-{nonprod\|prod}-ui.renew.com` / `alertmanager-{nonprod\|prod}-ui.renew.com` | 对应 LGT 后端 |
-| HTTP 反代 — 非生产独有 | `apollo.renew.com` | Apollo Portal :8070 |
-| HTTP 反代 — 环境级 UI | `consul-{env}-ui.renew.com` / `rabbitmq-{env}-ui.renew.com` | 对应中间件 :8500 / :15672 |
-| HTTP 反代 — Apollo Config | `apollo-config-{env}.renew.com` | Apollo Config :8601-8605 |
-| HTTP 反代 — 业务应用 | `*.{env}.{web\|api}.renew.com` | K3s Traefik :8083（nonprod / prod 分流） |
+| HTTP 反代 — 非生产域级 UI | `grafana-nonprod-ui.renew.com` / `prometheus-nonprod-ui.renew.com` / `alertmanager-nonprod-ui.renew.com` | 非生产 LGT 后端 |
+| HTTP 反代 — 全局单门户 | `apollo.renew.com` | Apollo Portal :8070 |
+| HTTP 反代 — 非生产环境级 UI | `consul-{dev,sit,fat,uat}-ui.renew.com` / `rabbitmq-{dev,sit,fat,uat}-ui.renew.com` | 对应中间件 :8500 / :15672 |
+| HTTP 反代 — 非生产 Apollo Config | `apollo-config-{dev,sit,fat,uat}.renew.com` | Apollo Config :8601-8604 |
+| HTTP 反代 — 非生产业务应用 | `*.{dev,sit,fat,uat}.{web\|api}.renew.com` | 非生产 K3s Traefik :8083 |
 | TCP 透传 | `:2222` / `:8082` | GitLab SSH / Nexus Docker Registry |
+
+> 方案 B 约束：生产域所有管理 UI 与服务不经过测试机房 `infra-nginx`，由阿里云 PrivateZone + 生产 WireGuard VPN 直接管理。
 
 ## 关键 .env 配置（必填占位）
 
@@ -36,13 +38,11 @@
 | `GITLAB_HOST` / `GITLAB_SSH_PORT` | GitLab 反代后端 + SSH 透传 |
 | `NEXUS_HOST` / `NEXUS_DOCKER_PORT` | Nexus 反代 + Docker Registry 透传 |
 | `HARBOR_HOST` / `DNS_HOST` | Harbor / dnsmasq Web UI 反代 |
-| `APOLLO_HOST` / `APOLLO_PROD_HOST` | Apollo Portal + Config（含跨网段生产）|
-| `GRAFANA_NONPROD_HOST` / `GRAFANA_PROD_HOST` | LGT UI 反代 |
-| `PROMETHEUS_NONPROD_HOST` / `PROMETHEUS_PROD_HOST` | LGT UI 反代 |
-| `ALERTMANAGER_NONPROD_HOST` / `ALERTMANAGER_PROD_HOST` | LGT UI 反代 |
-| `CONSUL_{DEV,SIT,FAT,UAT,PROD}_HOST` × 5 | 各环境 Consul UI 反代 |
-| `RABBITMQ_{DEV,SIT,FAT,UAT,PROD}_HOST` × 5 | 各环境 RabbitMQ UI 反代 |
-| `K3S_NONPROD_TRAEFIK_HOST` / `K3S_PROD_TRAEFIK_HOST` / `K3S_TRAEFIK_PORT` | 业务应用反代后端（K3s Traefik :8083，必须用宿主机 IP，不可 127.0.0.1） |
+| `APOLLO_HOST` | Apollo Portal + 非生产 4 环境 Config |
+| `GRAFANA_NONPROD_HOST` / `PROMETHEUS_NONPROD_HOST` / `ALERTMANAGER_NONPROD_HOST` | 非生产 LGT UI 反代 |
+| `CONSUL_{DEV,SIT,FAT,UAT}_HOST` × 4 | 非生产 Consul UI 反代 |
+| `RABBITMQ_{DEV,SIT,FAT,UAT}_HOST` × 4 | 非生产 RabbitMQ UI 反代 |
+| `K3S_NONPROD_TRAEFIK_HOST` / `K3S_TRAEFIK_PORT` | 非生产业务应用反代后端（K3s Traefik :8083，必须用宿主机 IP，不可 127.0.0.1） |
 
 > 全部 `CHANGE_ME_*` 占位符，部署前根据实际拓扑填写。
 
