@@ -98,7 +98,12 @@
 | **Grafana 11.4** | 统一可视化看板（Trace ↔ Log ↔ Metrics 三向跳转，$env 模板变量切换）|
 | **GitLab Runner 17.8** | CI/CD 执行器 + CI Job 执行环境一站式部署（含 OTel Java Agent）|
 | **edge-nginx 1.27** | 公网业务流量入口（DMZ 双实例物理隔离），HTTPS / 限流 / 按域名公开或 IP 白名单 |
-| **WireGuard (`wg-easy` v14)** | 双域独立隐身加密隧道（测试 `10.21.0.0/24` / 生产 `10.31.0.0/24`），替代 OpenVPN，公网彻底封死 SSH/DB/K3s |
+
+### 安全接入层 — 外部公共技能
+
+| 服务 | 解决的问题 |
+|------|-----------|
+| **SSH + WireGuard (`wg-easy` v14)** | 由外部公共技能 [ssh-encrypted-access](https://github.com/JiahaoLin2018/agent-skills/tree/main/ops/ssh-encrypted-access) 统一承担：SSH 一机一密 + 双域独立隐身加密隧道（测试 `10.21.0.0/24` / 生产 `10.31.0.0/24`）+ VPC 跳板网关 + 跨界最小权限白名单 + 2GB Swap + 失联应急 |
 
 ### 配置中心 — 合并部署（D 类）
 

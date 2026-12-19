@@ -43,7 +43,7 @@
 | infra-nginx | 非生产 Grafana / Prom UI / Alert UI | `GRAFANA_NONPROD_HOST` 等 | 实例 IP | 反代到 :3000 / :9090 / :9093（生产 UI 不走 infra-nginx，经生产 WG 直连） |
 | edge-nginx (DMZ) | K3s Traefik | `K3S_NONPROD_TRAEFIK_HOST` / `K3S_PROD_TRAEFIK_HOST` | `k3s-{nonprod\|prod}.renew.com` | `8083` |
 | infra-nginx | 非生产 K3s Traefik（业务域名内网直达） | `K3S_NONPROD_TRAEFIK_HOST` | `k3s-nonprod.renew.com` | `8083` |
-| WireGuard VPN | 研发 / 运维终端 & 跨界节点 | `WG_DEFAULT_DNS` / `WG_ALLOWED_IPS` | nonprod: 机房 dnsmasq；prod: `100.100.2.136` | 高位 UDP（默认 51820） |
+| WireGuard VPN（外部技能 [ssh-encrypted-access](https://github.com/JiahaoLin2018/agent-skills/tree/main/ops/ssh-encrypted-access)） | 研发 / 运维终端 & 跨界节点 | 客户端推送 DNS / `AllowedIPs` | nonprod: 机房 dnsmasq；prod: `100.100.2.136` | 高位 UDP（默认 51820） |
 
 ### C 类全局唯一服务（1 套）
 

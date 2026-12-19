@@ -79,10 +79,12 @@ apollo-config-prod.renew.com                   → 生产 Apollo Config (:8605)
 
 ## 双 WireGuard VPN 与网段规划
 
+> 双域 SSH 加密接入、WireGuard VPN（`wg-easy:14`）部署、跨界最小权限白名单与失联应急方案统一由外部公共技能 [ssh-encrypted-access](https://github.com/JiahaoLin2018/agent-skills/tree/main/ops/ssh-encrypted-access) 承担。
+
 | 区域 | 主机网段 | WireGuard 地址池 | K3s Pod / Service CIDR | 推送 DNS |
 |---|---|---|---|---|
-| **自建测试机房** | `10.20.0.0/16` | `10.21.0.0/24`（`setup-wireguard --env nonprod`） | `10.22.0.0/16` / `10.23.0.0/16` | 机房 `dnsmasq` IP |
-| **阿里云生产 VPC** | `10.30.0.0/16` | `10.31.0.0/24`（`setup-wireguard --env prod`） | `10.32.0.0/16` / `10.33.0.0/16` | 阿里云 PrivateZone `100.100.2.136` |
+| **自建测试机房** | `10.20.0.0/16` | `10.21.0.0/24`（非生产域 VPN） | `10.22.0.0/16` / `10.23.0.0/16` | 机房 `dnsmasq` IP |
+| **阿里云生产 VPC** | `10.30.0.0/16` | `10.31.0.0/24`（生产域 VPN） | `10.32.0.0/16` / `10.33.0.0/16` | 阿里云 PrivateZone `100.100.2.136` |
 
 - **唯二跨界客户端**（部署于测试机房、常驻连接生产 WireGuard，**客户端不配置 `DNS =` 项**以保留机房 `dnsmasq` 解析）：
   - `gitlab-runner (prod)`（固定 IP `10.31.0.5`）：生产侧白名单**仅放行 `k3s-prod:6443` + `apollo-config-prod:8605`**

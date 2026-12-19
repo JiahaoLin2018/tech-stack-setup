@@ -6,7 +6,7 @@
 >
 > **不变的边界**：内部统一域名后缀仍为 `*.renew.com`；外部公网业务域名由部署方自定义。
 
-> **方案 B 核心约束**：生产 VPC 内不部署 `prod-infra-nginx`，测试机房 `infra-nginx` 也**彻底退出生产域**（不跨网段反代任何生产 UI 或生产业务）。生产全部 13 条内网域名由 **阿里云 PrivateZone** 管理；运维连入 **生产 WireGuard VPN（`setup-wireguard --env prod`）** 后，通过 `域名:端口` 直连生产运维界面（如 `grafana-prod.renew.com:3000`、`rabbitmq-prod.renew.com:15672`、`consul-prod.renew.com:8500`）与 `kubectl`。
+> **方案 B 核心约束**：生产 VPC 内不部署 `prod-infra-nginx`，测试机房 `infra-nginx` 也**彻底退出生产域**（不跨网段反代任何生产 UI 或生产业务）。生产全部 13 条内网域名由 **阿里云 PrivateZone** 管理；运维连入 **生产 WireGuard VPN（由外部公共技能 [ssh-encrypted-access](https://github.com/JiahaoLin2018/agent-skills/tree/main/ops/ssh-encrypted-access) 部署）** 后，通过 `域名:端口` 直连生产运维界面（如 `grafana-prod.renew.com:3000`、`rabbitmq-prod.renew.com:15672`、`consul-prod.renew.com:8500`）与 `kubectl`。
 
 ---
 
@@ -120,7 +120,7 @@
 | 部署 | 阿里云 PrivateZone，创建 `renew.com` 私有域并绑定生产 VPC |
 | 域名清单（13 条，全部指生产 VPC 内网 IP） | `mysql-prod` / `redis-prod` / `mongodb-prod` / `rabbitmq-prod` / `consul-prod` / `otel-prod` / `loki-prod` / `tempo-prod` / `prometheus-prod` / `alertmanager-prod` / `grafana-prod` / `k3s-prod` / **`apollo-config-prod`** |
 | K3s CoreDNS | `coredns-custom` 将 `.renew.com` forward 指向阿里云 VPC 内置 DNS（`100.100.2.136` / `100.100.2.138`） |
-| 运维访问方式 | 连入生产 WireGuard VPN（自动推送 `WG_DEFAULT_DNS=100.100.2.136`）后，直接通过 `域名:端口` 访问生产管理 UI |
+| 运维访问方式 | 连入生产 WireGuard VPN（自动推送生产 DNS `100.100.2.136`）后，直接通过 `域名:端口` 访问生产管理 UI |
 | 验证 | 断开测试机房网络，在生产节点执行 `nslookup mysql-prod.renew.com` 与 `kubectl rollout restart` 均正常 |
 
 **业务 Pod `apollo.meta` 端口约定**：
@@ -160,10 +160,12 @@
 | 生产侧白名单 | 生产 WireGuard 宿主机 `iptables` / 安全组对 `10.31.0.5` **仅放行 `k3s-prod:6443` + `apollo-config-prod:8605`**，明确拒绝访问生产数据库与主机 SSH |
 | 安全约束 | 仅接 `tag: prod` + 受保护分支/Tag + `app.sh` 发布白名单；节点禁止普通研发 SSH 登录 |
 
-#### 4.5 运维接入与安全加固：双 WireGuard（`setup-wireguard`）
+#### 4.5 运维接入与安全加固：双 WireGuard（外部公共技能 `ssh-encrypted-access`）
 
-- **测试环境 VPN（`setup-wireguard --env nonprod`）**：部署于测试机房边缘，地址池 `10.21.0.0/24`，推送机房 `dnsmasq` DNS，面向全体研发/测试/运维；**无法路由至生产 VPC**。
-- **生产环境 VPN（`setup-wireguard --env prod`）**：部署于阿里云生产 VPC 独立边缘 ECS，地址池 `10.31.0.0/24`，推送阿里云 PrivateZone `100.100.2.136`（`AllowedIPs` 必须包含 `10.31.0.0/24,10.30.0.0/16,100.100.2.136/32`）。
+> 完整部署步骤（SSH 一机一密 + `wg-easy:14` 多人分发 + VPC 跳板网关 + 跨界最小权限白名单 + 2GB Swap + 失联应急方案）统一由外部公共技能 [ssh-encrypted-access](https://github.com/JiahaoLin2018/agent-skills/tree/main/ops/ssh-encrypted-access) 承担，下文仅列出本架构的网段与安全边界约定：
+
+- **测试环境 VPN（非生产域）**：部署于测试机房边缘，地址池 `10.21.0.0/24`，推送机房 `dnsmasq` DNS，面向全体研发/测试/运维；**无法路由至生产 VPC**。
+- **生产环境 VPN（生产域）**：部署于阿里云生产 VPC 独立边缘 ECS，地址池 `10.31.0.0/24`，推送阿里云 PrivateZone `100.100.2.136`（`AllowedIPs` 必须包含 `10.31.0.0/24,10.30.0.0/16,100.100.2.136/32`）。
 - **阿里云安全组入方向铁律（仅留 3 条）**：
   - `TCP 80`（`0.0.0.0/0`，HTTP 301 → HTTPS）
   - `TCP 443`（`0.0.0.0/0`，`edge-nginx` HTTPS 统一入口）
@@ -204,7 +206,7 @@
 | RabbitMQ | 定义文件每周导出 + 云盘快照 | OSS |
 | ACR | 跨地域镜像复制 | 多 Region |
 | K3s etcd & Apollo MySQL | 定时快照 + 每日全量 | OSS |
-| WireGuard PKI（`/opt/tech-stack/wireguard-*/data`） | 加密离线备份 | 安全存储（禁止入 Git） |
+| WireGuard PKI（参见 [ssh-encrypted-access](https://github.com/JiahaoLin2018/agent-skills/tree/main/ops/ssh-encrypted-access) 备份说明） | 加密离线备份 | 安全存储（禁止入 Git） |
 
 ---
 
@@ -279,7 +281,7 @@
 | 内部反代 | `infra-nginx`（仅全局与 NonProd，不含生产规则） | **不部署**（方案 B：PrivateZone + 生产 WG 带端口直连） |
 | 镜像仓库 | Harbor 2.12 | **阿里云 ACR**（跨地域复制） |
 | 代码 / 依赖私服 | GitLab EE / Nexus 3（机房独有） | 不部署（`runner-prod` 在机房本地拉取） |
-| VPN 接入 | `setup-wireguard --env nonprod`（`10.21.0.0/24`） | `setup-wireguard --env prod`（`10.31.0.0/24`） |
+| VPN 接入 | [ssh-encrypted-access](https://github.com/JiahaoLin2018/agent-skills/tree/main/ops/ssh-encrypted-access)（测试域 `10.21.0.0/24`） | [ssh-encrypted-access](https://github.com/JiahaoLin2018/agent-skills/tree/main/ops/ssh-encrypted-access)（生产域 `10.31.0.0/24`） |
 | 配置中心 Apollo | nonprod 10 容器（含全局单门户 Portal） | prod 3 容器（独立 MySQL + Config `:8605` + Admin `:8615`） |
 | 中间件 | 4 套独立 Docker Compose | 1 套独立（RDS/Tair 或 ECS 自建挂云盘快照） |
 | K3s / LGT | 1 套共用（4 Namespace + env 标签） | 1 套独立（`prod` Namespace） |
@@ -292,8 +294,8 @@
 |---|---|---|
 | 阿里云 PrivateZone | 创建 `renew.com` 并录入 13 条生产内网解析 | 阿里云生产 VPC |
 | 阿里云 ACR | 创建企业版实例、配置跨地域复制与 K3s `imagePullSecrets` | 阿里云 |
-| `setup-wireguard --env prod` | 部署 `wg-easy:14`，推送 `100.100.2.136`，封死公网 `22` 端口 | 阿里云生产 VPC 边缘 ECS |
-| `setup-wireguard --env nonprod` | 部署测试机房 `wg-easy:14`，推送机房 `dnsmasq` | 自建测试机房边缘 |
+| 生产安全接入（[ssh-encrypted-access](https://github.com/JiahaoLin2018/agent-skills/tree/main/ops/ssh-encrypted-access)） | SSH 一机一密 + 2GB Swap + 部署 `wg-easy:14`（`10.31.0.0/24`），推送 `100.100.2.136`，封死公网 `22` 端口 | 阿里云生产 VPC 边缘 ECS |
+| 测试安全接入（[ssh-encrypted-access](https://github.com/JiahaoLin2018/agent-skills/tree/main/ops/ssh-encrypted-access)） | SSH 一机一密 + 部署测试机房 `wg-easy:14`（`10.21.0.0/24`），推送机房 `dnsmasq` | 自建测试机房边缘 |
 | 跨界节点白名单配置 | 为 `runner-prod`（`10.31.0.5`）与 `Apollo Portal`（`10.31.0.6`）配置 `wg-quick` 与生产侧最小端口白名单 | 机房节点 + 生产 WG |
 | 生产安全组收口 | 仅保留 `TCP 80/443` + `UDP <WG端口>`，其余公网入站全删 | 阿里云控制台 |
 

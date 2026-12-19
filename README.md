@@ -58,6 +58,7 @@
 1. **Docker Engine 24+** 和 Docker Compose Plugin（新机器可用 `curl -fsSL https://get.docker.com | sh` 一键安装）
 2. **内核参数**：`net.bridge.bridge-nf-call-iptables=1`、`net.ipv4.ip_forward=1`（详见 [部署原则](references/deployment-principles.md)）
 3. **DNS 已配置** — 部署 `setup-dns` 后执行 `/setup-dns configure --dns-server <IP>` 配置每台机器解析
+4. **SSH 加密接入与双域 WireGuard VPN** — 统一使用外部公共技能 [ssh-encrypted-access](https://github.com/JiahaoLin2018/agent-skills/tree/main/ops/ssh-encrypted-access) 完成 SSH 一机一密、`wg-easy:14` 多人分发、VPC 跳板网关、跨界最小权限白名单、2GB Swap 与失联应急方案
 
 ### 安装 Skills
 
@@ -122,7 +123,8 @@ cd setup-mysql && bash install.sh
 | 可观测性 | Grafana 11.4 | 统一可视化看板；生产经 WireGuard 直连 `grafana-prod.renew.com:3000` |
 | 研发支撑 | GitLab Runner 17.8 | 均部署于测试机房；`runner-prod` 常驻生产 WireGuard 推 ACR 并发布生产 K3s |
 | 接入层 | edge-nginx 1.27 | 公网业务流量入口（DMZ 区），按域名支持公开与渠道/后台 IP 白名单 |
-| 接入层 | WireGuard (`wg-easy` v14) | 测试（`10.21.0.0/24`）与生产（`10.31.0.0/24`）双独立隐身加密隧道 |
+| **安全接入层（外部公共技能）** |||
+| 接入层 | SSH + WireGuard (`wg-easy` v14) | 由外部公共技能 [ssh-encrypted-access](https://github.com/JiahaoLin2018/agent-skills/tree/main/ops/ssh-encrypted-access) 承担：测试（`10.21.0.0/24`）与生产（`10.31.0.0/24`）双域独立加密隧道、SSH 一机一密与跨界白名单 |
 | **配置中心（D 类合并部署）** |||
 | 服务治理 | Apollo 2.5.0 | nonprod 一次拉起 10 容器 + prod 一次拉起 3 容器；内置专用 MySQL |
 | **业务接入指导（E 类）** |||
@@ -144,7 +146,7 @@ cd setup-mysql && bash install.sh
 
 - [ ] **dnsmasq**：Web UI（:5380）生产环境关闭或限 IP；:53 防火墙仅允许局域网
 - [ ] **infra-nginx / edge-nginx**：`infra-nginx` 仅服务测试机房内网（不含生产反代）；`edge-nginx` 配置 HTTPS（TLS 1.2+）+ HSTS + 限流 + 按域名公开/IP 白名单（前置 SLB/WAF 时开启 `real-ip.conf`）
-- [ ] **WireGuard (`wg-easy`)**：阿里云生产安全组仅放行 `TCP 80/443` + 1 个高位隐身 UDP 端口，彻底封死公网 `22`/数据库/K3s；管理台 `:51821` 锁死 `127.0.0.1`；`runner-prod`（`10.31.0.5`）与 `Apollo Portal`（`10.31.0.6`）按最小端口白名单放行
+- [ ] **WireGuard (`wg-easy`) & SSH 加密接入**（详见 [ssh-encrypted-access](https://github.com/JiahaoLin2018/agent-skills/tree/main/ops/ssh-encrypted-access)）：阿里云生产安全组仅放行 `TCP 80/443` + 1 个高位隐身 UDP 端口，彻底封死公网 `22`/数据库/K3s；管理台 `:51821` 锁死 `127.0.0.1`；`runner-prod`（`10.31.0.5`）与 `Apollo Portal`（`10.31.0.6`）按最小端口白名单放行
 - [ ] **GitLab**：默认禁用公开注册；首次登录修改 root 密码；许可证 Plan 验证为 `ultimate`；启用 SMTP
 - [ ] **Nexus**：首次登录修改 admin 密码（`/nexus-data/admin.password`）；禁用匿名访问
 - [ ] **Harbor**：修改 admin 密码；启用 Trivy 漏洞扫描；生产建议启用 HTTPS
@@ -202,9 +204,10 @@ cd setup-mysql && bash install.sh
 | `setup-otel-collector` | 可观测性（B） | `/setup-otel-collector start --env <nonprod\|prod>` |
 | `setup-k3s` | 业务底座（B ×2） | `/setup-k3s start --env <nonprod\|prod>` |
 | `setup-edge-nginx` | DMZ 入口（B ×2） | `/setup-edge-nginx start --env <nonprod\|prod> \| add-route --mode <public\|whitelist>` |
-| `setup-wireguard` | VPN 接入（B ×2） | `/setup-wireguard start --env <nonprod\|prod> \| stop \| status \| verify \| logs` |
 | `setup-gitlab-runner` | CI/CD 执行（B ×2） | `/setup-gitlab-runner start --env <nonprod\|prod> \| register \| verify \| unregister` |
 | `setup-cicd` | 业务接入指导（E） | `/setup-cicd demo \| integrate`（不接受 `--env`） |
+
+> **安全接入前置技能（外部公共仓库）**：SSH 一机一密、双域 WireGuard VPN（`wg-easy:14`）、VPC 跳板网关、跨界最小权限白名单、2GB Swap 与失联应急方案统一由 [ssh-encrypted-access](https://github.com/JiahaoLin2018/agent-skills/tree/main/ops/ssh-encrypted-access) 承担。
 
 ---
 
@@ -229,5 +232,5 @@ tech-stack-setup/
 │   └── idc-legacy-reference/         ← 老机房历史参考与脱敏迁移脚本（非现行标准）
 ├── deployment-plan/                  ← 实际部署计划（动态生成产物）
 ├── env/                              ← 运行时密码本（禁止入 git）
-└── setup-*/                          ← 21 个 skill（每个含 SKILL.md + actions/ + references/ + README.md + install.sh）
+└── setup-*/                          ← 20 个 skill（每个含 SKILL.md + actions/ + references/ + README.md + install.sh）
 ```

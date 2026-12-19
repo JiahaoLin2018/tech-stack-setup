@@ -6,7 +6,7 @@
 
 | 条件 | 说明 |
 |------|------|
-| 前置 task | task-03（GitLab）+ task-04（Nexus）+ 阿里云 ACR + task-41（K3s prod）+ task-47（Apollo prod）+ 生产 WireGuard (`setup-wireguard --env prod`) |
+| 前置 task | task-03（GitLab）+ task-04（Nexus）+ 阿里云 ACR + task-41（K3s prod）+ task-47（Apollo prod）+ 生产 WireGuard（由外部公共技能 [ssh-encrypted-access](https://github.com/JiahaoLin2018/agent-skills/tree/main/ops/ssh-encrypted-access) 部署） |
 | 环境要求 | 部署于测试机房独立节点（本地高速拉取 GitLab 与 Nexus）；常驻连接生产 WireGuard（固定 IP `10.31.0.5`，忽略生产 DNS 推送） |
 | 注册凭证 | GitLab → Settings → CI/CD → Runners 获取的 `glrt-` Token |
 

@@ -73,7 +73,8 @@
 | 可观测性 | Grafana | `setup-grafana` | 11.4 | 3000 | 非生产：`grafana-nonprod-ui.renew.com`；生产：`grafana-prod.renew.com:3000` | 统一可视化看板（Trace↔Log↔Metrics 三向跳转） |
 | 研发支撑 | GitLab Runner | `setup-gitlab-runner` | 17.8 | 无暴露端口 | — | 均部署于测试机房；`runner-prod` 常驻生产 WireGuard 推 ACR 并发布生产 K3s |
 | 接入层 | edge-nginx | `setup-edge-nginx` | nginx 1.27 | 80 / 443 | `*.{env}.{web\|api}.renew.com` | 公网业务流量入口（DMZ 区），按域名区分公开/IP 白名单 |
-| 接入层 | WireGuard VPN | `setup-wireguard` | wg-easy v14 | 高位 UDP / 127.0.0.1:51821 | — | 内网安全接入隧道（测试 `10.21.0.0/24` / 生产 `10.31.0.0/24`），隐身 UDP，封死公网 SSH/DB |
+| **外部公共技能（安全接入，独立仓库）** ||||||
+| 安全接入 | SSH + WireGuard VPN | [ssh-encrypted-access](https://github.com/JiahaoLin2018/agent-skills/tree/main/ops/ssh-encrypted-access) | wg-easy v14 | 高位 UDP / 127.0.0.1:51821 | — | SSH 一机一密 + 双域独立 WireGuard（测试 `10.21.0.0/24` / 生产 `10.31.0.0/24`）+ VPC 跳板网关 + 跨界最小权限白名单 + 2GB Swap + 失联应急 |
 | **D 类合并部署** ||||||
 | 服务治理 | Apollo | `setup-apollo` | 2.5.0 + mysql 8.4 | 8070(Portal) / 8601-8605(Config) / 8611-8615(Admin) | `apollo.renew.com`（全局单门户）/ `apollo-config-{env}.renew.com`（生产直连 `:8605`） | nonprod 10 容器（含 Portal，经生产 WG 挂 PRO）；prod 3 容器（独立 MySQL） |
 | **E 类业务接入指导** ||||||
@@ -86,7 +87,7 @@
 | 分类 | 适用 Skill | `--env` 取值 | 默认值 | 实例数 | 隔离策略 |
 |------|-----------|------------|-------|-------|---------|
 | **A 环境级完全独立** | mysql / redis / mongodb / rabbitmq / consul | `dev\|sit\|fat\|uat\|prod` | `dev` | 各 5 套 | 每环境独立物理实例，无任何数据交集 |
-| **B 域级共用 + 生产独立** | k3s / loki / prometheus / tempo / otel-collector / grafana / gitlab-runner / edge-nginx / wireguard | `nonprod\|prod` | `nonprod` | 各 2 套 | 非生产 4 环境共用 1 套，生产阿里云 VPC 物理孤岛独立 1 套 |
+| **B 域级共用 + 生产独立** | k3s / loki / prometheus / tempo / otel-collector / grafana / gitlab-runner / edge-nginx | `nonprod\|prod` | `nonprod` | 各 2 套 | 非生产 4 环境共用 1 套，生产阿里云 VPC 物理孤岛独立 1 套 |
 | **C 全局唯一** | dns / infra-nginx / gitlab / nexus / harbor | 不接受 | — | 各 1 套 | 仅部署在测试机房，传入 `--env` 即报错退出 |
 | **D Apollo 特殊合并** | apollo | `nonprod\|prod` | `nonprod` | 2 套 | nonprod ×1（10 容器：Portal + 4 Config + 4 Admin + 1 MySQL）；prod ×1（3 容器：Config + Admin + 独立 MySQL） |
 | **E 业务接入指导** | cicd | 不接受（action: `demo\|integrate`） | — | 0 | 无远程基础设施部署 |
@@ -124,14 +125,14 @@
 | | 3-6 | `setup-k3s --env nonprod` | CoreDNS 转发 `.renew.com` 到 `dnsmasq`；4 Namespace |
 | | 3-7 | LGT nonprod（5 个 LGT skill `--env nonprod`） | 顺序：tempo + loki → prometheus → grafana + otel-collector |
 | | 3-8 ~ 3-10 | `setup-gitlab-runner --env nonprod` + `setup-cicd` | Runner + 模板导入 + Demo 端到端验证 |
-| | 3-12 ~ 3-13 | `setup-edge-nginx --env nonprod` + `setup-wireguard --env nonprod` | 非生产 DMZ 公网入口 + 测试机房 WireGuard VPN |
+| | 3-12 ~ 3-13 | `setup-edge-nginx --env nonprod` + 外部技能 [ssh-encrypted-access](https://github.com/JiahaoLin2018/agent-skills/tree/main/ops/ssh-encrypted-access) | 非生产 DMZ 公网入口 + 测试机房 SSH 加密接入与 WireGuard VPN（`10.21.0.0/24`） |
 | **四 生产防线** | 4-1 ~ 4-5 | 生产中间件 + 阿里云 PrivateZone + 阿里云 ACR | 生产数据层（RDS/Tair 或自建）与生产本地 DNS / 镜像库 |
 | | 4-6 ~ 4-7 | `setup-apollo --env prod` + Portal 跨生产 WG 挂载 PRO | 生产 3 容器独立 MySQL；Portal 宿主机连生产 WG（固定 IP `10.31.0.6`，仅放 `:8605/:8615`） |
-| | 4-8 ~ 4-10 | `setup-k3s --env prod` + LGT prod + `setup-wireguard --env prod` | K3s CoreDNS 指向 PrivateZone (`100.100.2.136`)；生产 WireGuard 封死公网 22 端口 |
+| | 4-8 ~ 4-10 | `setup-k3s --env prod` + LGT prod + 外部技能 [ssh-encrypted-access](https://github.com/JiahaoLin2018/agent-skills/tree/main/ops/ssh-encrypted-access) | K3s CoreDNS 指向 PrivateZone (`100.100.2.136`)；生产 WireGuard（`10.31.0.0/24`）就绪后封死公网 22 端口 |
 | | 4-11 | `setup-gitlab-runner --env prod` | 部署在测试机房，常驻生产 WG（固定 IP `10.31.0.5`，忽略 DNS 推送，仅放 `:6443/:8605`），推 ACR |
 | **五 外网放行** | 5-1 ~ 5-2 | `setup-edge-nginx --env prod` + 公网 DNS 解析 | 阿里云安全组仅放行 `TCP 80/443` + `UDP <WG端口>`；按域名配置公开与渠道/后台白名单 |
 
-> 总计约 **44 次** `setup-*` 调用（详见架构蓝图附录 B.1）。
+> 本仓库总计约 **42 次** `setup-*` 调用；双域 SSH 加密接入与 WireGuard VPN 由外部公共技能 [ssh-encrypted-access](https://github.com/JiahaoLin2018/agent-skills/tree/main/ops/ssh-encrypted-access) 承担（详见架构蓝图附录 B.1）。
 
 ## 跨服务配置绑定
 
@@ -146,7 +147,7 @@
 | `apollo-config-prod.renew.com:8605` | setup-apollo prod + 生产 DNS | 生产 Pod / Apollo Portal / `runner-prod` | 直连 `:8605` | 方案 B 不走 `infra-nginx`；`app.sh` 与 `app-aliyun-prod.sh` 生产统一注入 `:8605` |
 | `MYSQL/REDIS/MONGODB/RABBITMQ/CONSUL` | 各环境中间件 | 业务 Pod / Prometheus | `{svc}-{env}.renew.com` | 测试走 `hosts.lan`；生产走 PrivateZone |
 | `OTEL/TEMPO/LOKI/PROMETHEUS/ALERTMANAGER` | LGT 栈 | 业务 Pod / Grafana | `{svc}-{nonprod\|prod}.renew.com` | 生产 UI 经生产 WG 带端口直连 |
-| `WG_DEFAULT_DNS` | setup-wireguard | VPN 客户端 | nonprod：机房 dnsmasq；prod：`100.100.2.136` | `runner-prod` 与 `Apollo Portal` 客户端不配置 DNS 项，保留机房解析 |
+| WireGuard 推送 DNS | [ssh-encrypted-access](https://github.com/JiahaoLin2018/agent-skills/tree/main/ops/ssh-encrypted-access) | VPN 客户端 | nonprod：机房 dnsmasq；prod：`100.100.2.136` | `runner-prod` 与 `Apollo Portal` 客户端不配置 DNS 项，保留机房解析 |
 | `K3S_{NONPROD\|PROD}_TRAEFIK_HOST` | setup-k3s | setup-edge-nginx（测试另含 infra-nginx） | `k3s-{nonprod\|prod}.renew.com:8083` | 必须用真实节点 IP，不可 `127.0.0.1` |
 | OTel Java Agent jar v2.26.1 | setup-gitlab-runner | 业务 Pod（K8s volumes 挂载） | `/opt/tech-stack/cicd/opentelemetry-javaagent.jar` | 跨 JDK 8~21 通用，方案 B 兜底 |
 
@@ -173,7 +174,7 @@
 | K3s + Docker Compose 混合架构 | 业务应用在 K3s（自动扩缩容/自愈），中间件 / LGT / Apollo / Runner / WireGuard 全部在 K3s 外部 Docker Compose |
 | 云/机房无关的双域物理孤岛法则 | 无论非生产域与生产域各自采用自建机房还是公有云，均严格保持同一隔离布局：测试域独有 `infra-nginx :80/2222`/GitLab/Nexus/Portal/双 Runner，`dnsmasq`/`Harbor` 1:1 对标生产独立 DNS（PrivateZone/独立 dnsmasq）与镜像仓库（ACR/独立 Harbor），生产零反向依赖 |
 | 方案 B：生产退出 `infra-nginx` | 测试域 `infra-nginx` 不代理任何生产服务；生产域不部署 `prod-infra-nginx`；生产 13 条内网域名由生产独立 DNS 管理，运维连生产 WireGuard 后 `域名:端口` 直连 UI |
-| 双 WireGuard VPN 替代 OpenVPN | `setup-wireguard`（`wg-easy:14`）双实例隔离测试（`10.21/24`）与生产（`10.31/24`）；生产安全组仅开放 `TCP 80/443` + 1 个隐身 UDP，封死公网 `22`/DB/K3s；极端应急走阿里云 VNC/Workbench |
+| 双 WireGuard VPN 与 SSH 加密接入 | 统一由外部公共技能 [ssh-encrypted-access](https://github.com/JiahaoLin2018/agent-skills/tree/main/ops/ssh-encrypted-access) 承担 SSH 一机一密 + `wg-easy:14` 双域隔离（测试 `10.21/24` / 生产 `10.31/24`）+ VPC 跳板网关 + 跨界最小权限白名单 + 2GB Swap + 失联应急；生产安全组仅开放 `TCP 80/443` + 1 个隐身 UDP，封死公网 `22`/DB/K3s |
 | 唯二跨界单向通道 | 仅 `runner-prod`（`10.31.0.5`，仅放 `:6443/:8605`）与全局单门户 `Apollo Portal`（`10.31.0.6`，仅放 `:8605/:8615`）连生产 WireGuard，生产对机房零反向依赖 |
 | Apollo 一次到位合并部署 | nonprod 10 容器（含全局单门户 Portal）+ prod 3 容器（独立 MySQL），生产 Pod 经 PrivateZone 直连 `apollo-config-prod.renew.com:8605` |
 | LGT env 标签隔离 & 双方案 OTel | nonprod LGT 通过 `OTEL_RESOURCE_ATTRIBUTES=deployment.environment={env}` 隔离 4 环境；Metrics 强制由 Prometheus 拉取（`OTEL_METRICS_EXPORTER=none`） |
